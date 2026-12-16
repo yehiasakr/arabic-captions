@@ -17,6 +17,16 @@ from .fonts import DEFAULT_FAMILIES, FontError, list_arabic_fonts, load_face, lo
 from .presets import PRESETS, get_preset, preset_for_size
 from .scripts import caption_script, needs_dictionary, script_name
 from .subtitles import build_scripted_events, parse_subtitles, text_to_cues
+from .transcribe import (
+    DEFAULT_MODEL,
+    MODEL_SIZES,
+    TranscribeError,
+    language_name,
+    segments_to_cues,
+    transcribe,
+    write_srt,
+)
+from .docx import write_docx
 from .widths import Measurer, MeasurerChooser, have_exact_backend
 
 __all__ = ["main", "build_parser"]
@@ -162,6 +172,34 @@ def build_parser() -> argparse.ArgumentParser:
     _add_font_options(burner)
     _add_style_options(burner)
     burner.add_argument("--json", action="store_true")
+
+    transcriber = sub.add_parser(
+        "transcribe", help="transcribe a video or audio file, locally, into subtitles"
+    )
+    transcriber.add_argument("video", help="the video or audio file to transcribe")
+    transcriber.add_argument("-o", "--output", required=True, help="where to write the .srt")
+    transcriber.add_argument(
+        "--lang",
+        default=None,
+        help="language code to force (ar, en, fr, ...); default: detected",
+    )
+    transcriber.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help="Whisper model: %s (default %s, about %s to download)"
+        % (
+            ", ".join(MODEL_SIZES),
+            DEFAULT_MODEL,
+            MODEL_SIZES[DEFAULT_MODEL],
+        ),
+    )
+    transcriber.add_argument(
+        "--docx", default=None, help="also write a Word file of the speech with timecodes"
+    )
+    transcriber.add_argument("--title", default="", help="heading for the Word file")
+    _add_layout_options(transcriber)
+    _add_font_options(transcriber)
+    transcriber.add_argument("--json", action="store_true")
 
     sub.add_parser("presets", help="list the frame presets")
     fonts = sub.add_parser("fonts", help="list the fonts installed here")
@@ -719,6 +757,87 @@ def _cmd_burn(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_transcribe(args: argparse.Namespace) -> int:
+    if not os.path.exists(args.video):
+        _warn("no such file: %s" % args.video)
+        return 2
+    preset = _layout(args)
+    if args.model not in MODEL_SIZES:
+        _warn(
+            "%s is not a model satur knows; the sizes it can name are %s"
+            % (args.model, ", ".join(MODEL_SIZES))
+        )
+    _warn(
+        "transcribing %s with Whisper %s on the CPU (the model downloads once, "
+        "about %s)" % (args.video, args.model, MODEL_SIZES.get(args.model, "?"))
+    )
+    transcript = transcribe(args.video, model=args.model, language=args.lang)
+    if not transcript.segments:
+        _warn("no speech found in %s" % args.video)
+        return 2
+
+    chooser = _chooser(args, preset)
+    cues = segments_to_cues(
+        transcript,
+        chooser.measurer_for,
+        preset.max_text_width,
+        preset.max_lines,
+    )
+    if not cues:
+        _warn("the transcription came back empty")
+        return 2
+    write_srt(cues, args.output)
+
+    docx_path = None
+    if args.docx:
+        from .scripts import is_rtl_script, caption_script
+
+        script = caption_script(transcript.text())
+        write_docx(
+            cues,
+            args.docx,
+            title=args.title or os.path.basename(args.video),
+            language=language_name(transcript.language),
+            right_to_left=is_rtl_script(script),
+        )
+        docx_path = args.docx
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "output": args.output,
+                    "docx": docx_path,
+                    "language": transcript.language,
+                    "language_probability": round(transcript.language_probability, 3),
+                    "model": transcript.model,
+                    "duration": round(transcript.duration, 2),
+                    "segments": len(transcript.segments),
+                    "cues": len(cues),
+                    "frame": [preset.width, preset.height],
+                    "max_width": preset.max_text_width,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(
+            "%s: %d cues, %s (%s), %s %s"
+            % (
+                args.output,
+                len(cues),
+                transcript.language or "language not detected",
+                "%.0f%%" % (transcript.language_probability * 100),
+                transcript.model,
+                "%.1fs of audio" % transcript.duration if transcript.duration else "",
+            )
+        )
+        if docx_path:
+            print("Word file: %s" % docx_path)
+    return 0
+
+
 def _cmd_presets(_args: argparse.Namespace) -> int:
     print("%-8s %-11s %s" % ("NAME", "FRAME", "SAFE AREA"))
     for preset in PRESETS.values():
@@ -750,6 +869,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return _cmd_build(args)
         if args.command == "burn":
             return _cmd_burn(args)
+        if args.command == "transcribe":
+            return _cmd_transcribe(args)
         if args.command == "presets":
             return _cmd_presets(args)
         if args.command == "fonts":
@@ -760,6 +881,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except FfmpegError as exc:
         _warn(str(exc))
         return 4
+    except TranscribeError as exc:
+        _warn(str(exc))
+        return 5
     except (ValueError, KeyError) as exc:
         _warn(str(exc))
         return 2
