@@ -181,7 +181,8 @@ class GlossaryTests(unittest.TestCase):
         self.assertEqual(glossary.unmask("revenues of قناة السويس"), "revenues of Suez Canal")
 
     def test_the_glossary_round_trip_through_a_stubbed_engine(self):
-        with mock.patch("sutur.ct2.translate_text") as engine:
+        with mock.patch.object(tr, "have_engine", return_value=True), \
+             mock.patch("sutur.ct2.translate_text") as engine:
             engine.side_effect = lambda text, source, target: text.replace(
                 "SUTURTERM0X", "suturterm0x"
             )
@@ -195,7 +196,8 @@ class GlossaryTests(unittest.TestCase):
 
     def test_the_timing_still_does_not_move_with_a_glossary(self):
         glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
-        with mock.patch("sutur.ct2.translate_text", return_value="Suez Canal"):
+        with mock.patch.object(tr, "have_engine", return_value=True), \
+             mock.patch("sutur.ct2.translate_text", return_value="Suez Canal"):
             cues, _texts, _splits = tr.translate_cues(
                 [ARABIC, SHORT], "ar", "en", measurer_for, 300, 2, glossary=glossary
             )
