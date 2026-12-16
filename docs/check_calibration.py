@@ -87,9 +87,17 @@ def main() -> int:
         except FontError:
             print("%-18s not installed" % family)
             continue
+        face = load_face(family, bold=True)
         print("== %s" % family)
         for text in texts:
             measured, drawn, value = ratio(family, text, args.em)
+            if face.missing(text):
+                # the substituted run's width belongs to libass, not to satar
+                print(
+                    "   sub measured=%7.1f drawn=%5d ratio=%.4f  %s"
+                    % (measured, drawn, value, text[:46])
+                )
+                continue
             good = 0.93 <= value <= 1.04
             failures += 0 if good else 1
             print(
