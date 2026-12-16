@@ -300,8 +300,8 @@ sutur: transcription needs the optional engine, which is not installed: pip inst
 
 ## Translation
 
-`sutur translate` translates a subtitle file with Argos, on your own machine.
-No account, no key, nothing sent anywhere:
+`sutur translate` translates a subtitle file with CTranslate2, on your own
+machine. No account, no key, nothing sent anywhere:
 
 ```bash
 pip install "sutur[translate]"
@@ -311,9 +311,10 @@ sutur translate interview.srt --to en -o interview-en.srt
 The language packages download once (about 94 MB for Arabic to English, 81 MB
 for English to French, 159 MB for English to German) into
 `~/.local/share/sutur/models`, and after that the machine is offline as far as
-translation goes. A direct package is used when Argos has
-one; otherwise it pivots through English, which is how Arabic reaches French,
-Spanish and German.
+translation goes. The packages are the ones published in the Argos package
+index, which is what the models are; a direct package is used when the index
+has one, and otherwise the path goes through English, which is how Arabic
+reaches French, Spanish and German.
 
 **The timing never moves.** Each translated cue keeps the original's start and
 end to the millisecond. What changes is the wrapping: a translated line is a
@@ -346,7 +347,7 @@ thing this size of model does and a reader fixes in the Word file.
 
 ### A glossary, for names and places
 
-Argos guesses at names. A glossary overrides the guess: a plain text file of
+The engine guesses at names. A glossary overrides the guess: a plain text file of
 `source = target` pairs, applied to every cue.
 
 ```
@@ -377,8 +378,8 @@ around a hole; a noun phrase it cannot see is exactly what it is there for.
 
 ### Known limitation: names and places
 
-Argos does not carry a dictionary of proper nouns, so a name it has not seen
-comes out wrong, and because the French, Spanish and German paths pivot through
+The translation models carry no dictionary of proper nouns, so a name they
+have not seen comes out wrong, and because the French, Spanish and German paths pivot through
 English, one English mistake reaches all of them. Found here with "قناة
 السويس", which should be "Suez Canal" and came back as "Soyce Channel" in
 English, French and German and "Canal de la Soya" in Spanish. The rest of that

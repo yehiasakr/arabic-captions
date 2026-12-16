@@ -75,8 +75,10 @@ PyPI page renders them, and `examples/demo.txt` is linked from the repository.
 ## 2.2.0 - 2026-12-16
 
 **Translation.** `sutur translate interview.srt --to en -o interview-en.srt`
-translates a subtitle file with Argos, locally: no account, no key, language
-packages downloaded once and nothing sent anywhere afterwards.
+translates a subtitle file locally: no account, no key, language packages
+downloaded once and nothing sent anywhere afterwards. (In 2.2.0 that engine was
+argostranslate; 2.3.0 replaced it with CTranslate2 and the output is the same
+model.)
 
 The timing never moves. Each translated cue keeps the original's start and end
 to the millisecond; the line is broken again by the same wrapping engine as
@@ -89,7 +91,7 @@ to.
 cue, so a translation can be checked against what was said before it is sent.
 
 Proven here for Arabic into English, French, Spanish and German, and English
-into Arabic. Argos is weak on proper nouns: "Suez Canal" came back as "Soyce
+into Arabic. The model is weak on proper nouns: "Suez Canal" came back as "Soyce
 Channel" in English, French and German and "Canal de la Soya" in Spanish, and
 because the French, Spanish and German paths pivot through English the same
 mistake reaches all of them. The README shows the actual sentences rather than
