@@ -117,14 +117,21 @@ class LatinPhraseTests(unittest.TestCase):
     """A Latin name stays in one piece, and a line with Arabic is Arabic."""
 
     def _measurer(self):
+        """Whichever backend this machine has, exact or estimated.
+
+        The property under test is in the tokenizer, not in the widths, so it
+        has to hold on the estimate backend too: that is the path someone
+        without a Pillow wheel gets, and CI installs the package with
+        --no-deps on purpose to prove it stands on its own.
+        """
         from .helpers import covering_face
 
         face = covering_face("تقارير BNP Paribas تتوقع تعافيًا في الربع الثالث من 2026، بشرط عودة الشحن.")
         if face is None:
             self.skipTest("no font covers the line")
-        from satar.widths import Measurer
+        from satar.widths import Measurer, have_exact_backend
 
-        return Measurer(face, 64, backend="pil")
+        return Measurer(face, 64, backend="pil" if have_exact_backend() else "estimate")
 
     def test_a_latin_name_is_not_split_across_lines(self):
         text = "تقارير BNP Paribas تتوقع تعافيًا في الربع الثالث من 2026، بشرط عودة الشحن."
