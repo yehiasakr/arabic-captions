@@ -405,7 +405,11 @@ class MemoryTests(unittest.TestCase):
         class Boom(Exception):
             pass
 
-        with mock.patch("faster_whisper.WhisperModel", side_effect=Boom("insufficient memory")):
+        # a stand-in for the engine, so this runs on a machine without the
+        # transcribe extra: the failure being tested is ours, not theirs
+        fake_engine = mock.Mock()
+        fake_engine.WhisperModel.side_effect = Boom("insufficient memory")
+        with mock.patch.dict("sys.modules", {"faster_whisper": fake_engine}):
             with self.assertRaises(asr.TranscribeError) as caught:
                 asr._load_engine("large-v3")
         self.assertIn("more memory than this computer has", str(caught.exception))
