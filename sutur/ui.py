@@ -46,6 +46,14 @@ STRINGS: Dict[str, Tuple[str, str]] = {
     "audio_is_in": ("The audio is in", "الصوت باللغة"),
     "detect": ("Detect it for me", "اكتشفها لي"),
     "start": ("Start", "ابدأ"),
+    "first_run": (
+        "The first run downloads a 484 MB speech model once, then everything works offline.",
+        "أول تشغيل ينزّل نموذجًا للكلام بحجم 484 ميغابايت مرة واحدة، وبعدها يعمل كل شيء بلا إنترنت.",
+    ),
+    "draft_note": (
+        "You get a draft to correct against the audio, not a finished transcript.",
+        "تحصل على مسودة تصحّحها على الصوت، لا على نص نهائي.",
+    ),
     "uploading": ("uploading", "جارٍ الإرسال"),
     "server_refused": ("The server could not take the file. Try again.", "لم يستقبل الخادم الملف. جرّب مرة أخرى."),
     "stopped": ("stopped", "توقف"),
@@ -346,6 +354,7 @@ def render_page(lang: str = "en") -> str:
  .bar { height: 10px; background: #e6e2db; border-radius: 6px; overflow: hidden; }
  .bar span { display: block; height: 100%%; width: 0; background: #2f6f4f; transition: width .3s; }
  .step { margin-top: .5rem; font-variant-numeric: tabular-nums; }
+ .note { color: #666; font-size: .92rem; margin: .5rem 0 0; }
  .err { color: #8c2f2f; background: #fbeceb; border-radius: 8px; padding: .75rem 1rem; margin-top: 1rem; }
  ul.files { list-style: none; padding: 0; margin: 1rem 0 0; }
  ul.files li { margin: .4rem 0; }
@@ -384,6 +393,7 @@ def render_page(lang: str = "en") -> str:
 </select>
 
 <p><button class="go" id="go" disabled>%(start)s</button></p>
+<p class="note">%(first_run)s<br>%(draft_note)s</p>
 
 <div id="status"></div>
 </main>
@@ -466,6 +476,8 @@ async function poll(id) {
         "audio_is_in": strings["audio_is_in"],
         "detect": strings["detect"],
         "start": strings["start"],
+        "first_run": strings["first_run"],
+        "draft_note": strings["draft_note"],
         "switch": strings["switch"],
         "lang_switch_title": strings["lang_switch_title"],
         "other": other,

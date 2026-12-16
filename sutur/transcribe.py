@@ -53,7 +53,7 @@ MODEL_SIZES = {
 #: The model a laptop finishes a ten-minute clip with. Measured on one CPU
 #: core: 9.6 s of Arabic in 1.5 s with this model, about six times faster than
 #: real time, so ten minutes is under two minutes of compute.
-DEFAULT_MODEL = "base"
+DEFAULT_MODEL = "small"
 
 INSTALL_HINT = 'pip install "sutur[transcribe]"'
 
@@ -144,7 +144,7 @@ class Transcript:
         return " ".join(segment.text.strip() for segment in self.segments).strip()
 
 
-FALLBACK_MODEL = "small"
+FALLBACK_MODEL = "medium"
 
 
 def _has_audio_signal(path: str) -> bool:
@@ -243,7 +243,7 @@ def transcribe(
     mkv, wav, mp3.
 
     If the default model finds nothing at all in a file that clearly has sound
-    in it, the larger model is downloaded once and the file retried, because a
+    in it, the next model up is downloaded once and the file retried, because a
     person holding a real recording should not be left with an empty subtitle
     file and a flag to discover. ``allow_fallback=False`` turns that off.
     """
@@ -262,8 +262,9 @@ def transcribe(
         if on_progress is not None:
             on_progress(
                 "the %s model found no speech in %s, though the file has sound. "
-                "Downloading the %s model once (about 484 MB) and trying again"
-                % (model, os.path.basename(path), FALLBACK_MODEL)
+                "Downloading the %s model once (about %s) and trying again"
+                % (model, os.path.basename(path), FALLBACK_MODEL,
+                   MODEL_SIZES.get(FALLBACK_MODEL, "a gigabyte"))
             )
         used = FALLBACK_MODEL
         engine = _load_engine(FALLBACK_MODEL)
