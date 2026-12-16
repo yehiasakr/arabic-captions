@@ -238,6 +238,14 @@ def build_parser() -> argparse.ArgumentParser:
     _add_font_options(translator)
     translator.add_argument("--json", action="store_true")
 
+    page = sub.add_parser(
+        "ui", help="open a local page for the whole chain: video in, subtitles and Word out"
+    )
+    page.add_argument("--port", type=int, default=8765, help="port on this computer (default 8765)")
+    page.add_argument(
+        "--no-browser", action="store_true", help="start the server without opening a browser"
+    )
+
     sub.add_parser("presets", help="list the frame presets")
     fonts = sub.add_parser("fonts", help="list the fonts installed here")
     fonts.add_argument("--json", action="store_true")
@@ -995,6 +1003,13 @@ def _cmd_translate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui(args: argparse.Namespace) -> int:
+    from .ui import serve
+
+    serve(port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def _cmd_presets(_args: argparse.Namespace) -> int:
     print("%-8s %-11s %s" % ("NAME", "FRAME", "SAFE AREA"))
     for preset in PRESETS.values():
@@ -1030,6 +1045,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return _cmd_transcribe(args)
         if args.command == "translate":
             return _cmd_translate(args)
+        if args.command == "ui":
+            return _cmd_ui(args)
         if args.command == "presets":
             return _cmd_presets(args)
         if args.command == "fonts":
