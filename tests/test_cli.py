@@ -127,6 +127,34 @@ class CliTests(unittest.TestCase):
         # file has no text in it at all.
         self.assertNotIn("--duration", err)
 
+    def test_a_cue_too_long_for_the_frame_is_split_and_the_run_says_so(self):
+        four_lines = (
+            "1\n00:00:00,000 --> 00:00:08,000\n"
+            "This is a hand written line that runs\n"
+            "well past the frame limit of three\n"
+            "lines so the fourth line has somewhere\n"
+            "to go or it is lost\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "hand.srt")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write(four_lines)
+            ass_path = os.path.join(tmp, "hand.ass")
+            code, _out, err = run(["build", source, "-o", ass_path])
+            self.assertEqual(code, 0)
+            with open(ass_path, encoding="utf-8") as handle:
+                ass = handle.read()
+        # it says what it did, in words, rather than quietly reshaping the file
+        self.assertIn("split into consecutive cues", err)
+        self.assertIn("no text is lost", err)
+        # one cue in, two captions out, and every word still on screen
+        dialogue = [line for line in ass.splitlines() if line.startswith("Dialogue:")]
+        self.assertEqual(len(dialogue), 2)
+        joined = " ".join(dialogue)
+        for word in ("hand", "written", "fourth", "lost"):
+            self.assertIn(word, joined)
+        self.assertEqual(dialogue[0].count("\\N"), 2)  # three lines at most
+
 
 
 if __name__ == "__main__":
