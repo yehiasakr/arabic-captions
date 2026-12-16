@@ -226,6 +226,30 @@ class JobTests(unittest.TestCase):
             self.assertIn(size, page)
             self.assertIn(sentence, page)
 
+    def test_the_page_offers_three_models_with_their_sizes_and_no_accuracy_claims(self):
+        for lang in ("en", "ar"):
+            page = ui.render_page(lang)
+            for value in ("small", "medium", "large-v3"):
+                self.assertIn('value="%s"' % value, page)
+            self.assertIn("484", page)
+            self.assertIn("1.5", page)
+            self.assertIn("3.1", page)
+            # no accuracy claim anywhere on the page: we have not measured the
+            # bigger models, so no percentage goes in front of a user
+            self.assertNotIn("accuracy", page.lower())
+            self.assertNotIn("WER", page)
+            for claim in ("38%", "55%", "92%"):
+                self.assertNotIn(claim, page)
+            self.assertIn("does not fall back silently", page) if lang == "en" else self.assertIn("بصمت", page)
+
+    def test_the_chosen_model_reaches_the_job(self):
+        source = os.path.join(self.folder.name, "in.srt")
+        with open(source, "w", encoding="utf-8") as handle:
+            handle.write("1\n00:00:00,000 --> 00:00:02,000\nمرحبا\n")
+        manager = ui.JobManager(work_root=self.folder.name, runner=lambda job: None)
+        job = manager.create("in.srt", source, target="", model="medium")
+        self.assertEqual(job.model, "medium")
+
 
 if __name__ == "__main__":
     unittest.main()

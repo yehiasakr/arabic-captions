@@ -382,5 +382,34 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(asked, [asr.DEFAULT_MODEL])
 
 
+class MemoryTests(unittest.TestCase):
+    def test_a_model_that_cannot_fit_says_so_and_names_the_smaller_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clip = _temp_clip(folder)
+            with mock.patch.object(asr, "_load_engine", side_effect=asr.TranscribeError(
+                asr._memory_message("medium")
+            )):
+                with self.assertRaises(asr.TranscribeError) as caught:
+                    asr.transcribe(clip)
+        message = str(caught.exception)
+        self.assertIn("more memory than this computer has", message)
+        self.assertIn("--model small", message)
+        self.assertNotIn("Traceback", message)
+
+    def test_a_memory_failure_is_recognised_and_a_plain_error_is_not(self):
+        self.assertTrue(asr._looks_like_memory_failure(RuntimeError("out of memory")))
+        self.assertTrue(asr._looks_like_memory_failure(RuntimeError("std::bad_alloc")))
+        self.assertFalse(asr._looks_like_memory_failure(RuntimeError("no such file")))
+
+    def test_the_engine_load_turns_a_memory_error_into_that_message(self):
+        class Boom(Exception):
+            pass
+
+        with mock.patch("faster_whisper.WhisperModel", side_effect=Boom("insufficient memory")):
+            with self.assertRaises(asr.TranscribeError) as caught:
+                asr._load_engine("large-v3")
+        self.assertIn("more memory than this computer has", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
