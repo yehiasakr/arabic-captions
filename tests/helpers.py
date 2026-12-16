@@ -58,8 +58,14 @@ def estimate_measurer_for(face, em_px: float = 64) -> Measurer:
     return Measurer(face, em_px, backend="estimate")
 
 
-def exact_measurer(em_px: float = 64):
-    face = system_face()
+def exact_measurer(em_px: float = 64, family=None):
+    if family is None:
+        face = system_face()
+    else:
+        try:
+            face = load_face(family, bold=True)
+        except FontError:
+            face = None
     if face is None or not have_exact_backend():
         raise unittest.SkipTest("no font file or no Pillow/Raqm on this machine")
     return Measurer(face, em_px, backend="pil")

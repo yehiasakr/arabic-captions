@@ -12,6 +12,7 @@ import unittest
 
 from satar.ass import AssDocument, Style
 from satar.burn import escape_filter_path, probe_size
+from satar.fonts import FontError
 from satar.breaks import wrap
 
 from .helpers import exact_measurer, have_ffmpeg, make_video
@@ -24,9 +25,21 @@ except Exception:  # pragma: no cover
 LINE = "الحرب غيّرت الاقتصاد المصري بنسبة 12.5%، وهذا تقرير BNP Paribas"
 
 
-def render_line(text, width=2600, height=220, em_px=64):
+#: Caption fonts the calibration has to hold for. The first one is the
+#: documented default; the last two cannot set Arabic themselves, so they
+#: exercise the substituted-run path that a bare Latin font falls into.
+CALIBRATION_FONTS = (
+    "Noto Sans Arabic",
+    "Noto Naskh Arabic",
+    "Noto Kufi Arabic",
+    "DejaVu Sans",
+    "DejaVu Serif",
+)
+
+
+def render_line(text, width=2600, height=220, em_px=64, family=None):
     """Render one line into a PNG and return the image."""
-    measurer = exact_measurer(em_px)
+    measurer = exact_measurer(em_px, family=family)
     style = Style(
         font_name=measurer.face.family,
         font_size=measurer.ass_font_size,
@@ -91,6 +104,37 @@ class CalibrationTests(unittest.TestCase):
             ratio = self._ratio(text)
             self.assertGreater(ratio, 0.93, "%r: %.0f%%" % (text, ratio * 100))
             self.assertLess(ratio, 1.04, "%r: %.0f%%" % (text, ratio * 100))
+
+    def test_calibration_holds_whichever_caption_font_is_installed(self):
+        """The width guarantee cannot depend on which fonts a machine has.
+
+        A run the caption font cannot draw is named and sized explicitly, so
+        the drawn width is the measured width whatever fontconfig would have
+        substituted. Latin-only fonts are in the list on purpose: that is the
+        case that used to drift to 0.80.
+        """
+        tried = 0
+        for family in CALIBRATION_FONTS:
+            try:
+                image, measurer = render_line("تقرير BNP Paribas", family=family)
+            except unittest.SkipTest:
+                continue
+            except FontError:
+                continue
+            box = ink_box(image)
+            self.assertIsNotNone(box, "nothing drawn for %s" % family)
+            drawn = box[2] - box[0]
+            measured = measurer.width("تقرير BNP Paribas")
+            ratio = drawn / measured
+            tried += 1
+            self.assertGreater(
+                ratio, 0.93, "%s drew %.0f%% of the measured width" % (family, ratio * 100)
+            )
+            self.assertLess(
+                ratio, 1.04, "%s drew %.0f%% of the measured width" % (family, ratio * 100)
+            )
+        if tried == 0:
+            self.skipTest("none of the calibration fonts are installed")
 
     def test_measured_height_is_in_the_right_ballpark(self):
         image, measurer = render_line("الاقتصاد")
