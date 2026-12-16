@@ -151,7 +151,7 @@ def _cell(
 def _table(
     rows: Sequence[Sequence[str]],
     widths: Sequence[int],
-    rtl_columns: Sequence[bool],
+    rtl_cells: Sequence[Sequence[bool]],
     right_to_left: bool,
     header: bool = True,
 ) -> str:
@@ -179,11 +179,11 @@ def _table(
                         value,
                         bold=is_header,
                         size=None if position else 20,
-                        right_to_left=rtl_columns[position],
+                        right_to_left=rtl_cells[index][position],
                     )
                 ],
                 widths[position],
-                right_to_left=rtl_columns[position],
+                right_to_left=rtl_cells[index][position],
                 shade="F2F2F2" if is_header else None,
             )
             for position, value in enumerate(row)
@@ -214,7 +214,10 @@ def _document(
     header = ["Timecode", language or "Text"]
     if has_translation:
         header.append(target_language or "Translation")
+    from .scripts import caption_script, is_rtl_script
+
     rows: List[Sequence[str]] = [header]
+    rtl_cells: List[Sequence[bool]] = [[False] * len(widths)]
     for index, cue in enumerate(cues):
         # a document reads as sentences; the caption's own line breaks belong
         # to the frame, not to the table
@@ -223,8 +226,13 @@ def _document(
             lines = translations[index]
             cells.append(" ".join(lines) if not isinstance(lines, str) else lines)
         rows.append(cells)
-    rtl_columns = [False, right_to_left, right_to_left]
-    body.append(_table(rows, widths, rtl_columns[: len(widths)], right_to_left))
+        # each cell follows its own script: an English translation beside an
+        # Arabic original must not inherit the Arabic direction, or the full
+        # stop lands at the start of the line
+        rtl_cells.append(
+            [False] + [is_rtl_script(caption_script(cell)) for cell in cells[1:]]
+        )
+    body.append(_table(rows, widths, rtl_cells, right_to_left))
 
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'

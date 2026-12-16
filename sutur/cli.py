@@ -16,7 +16,7 @@ from .burn import FfmpegError, burn as burn_video, probe_size
 from .fonts import DEFAULT_FAMILIES, FontError, list_arabic_fonts, load_face, load_default_face
 from .presets import PRESETS, get_preset, preset_for_size
 from .scripts import caption_script, needs_dictionary, script_name
-from .subtitles import build_scripted_events, parse_subtitles, text_to_cues
+from .subtitles import build_scripted_events, parse_srt, parse_subtitles, text_to_cues
 from .transcribe import (
     DEFAULT_MODEL,
     MODEL_SIZES,
@@ -27,6 +27,7 @@ from .transcribe import (
     write_srt,
 )
 from .docx import write_docx
+from .translate import TranslateError, ensure_pair, translate_cues
 from .widths import Measurer, MeasurerChooser, have_exact_backend
 
 __all__ = ["main", "build_parser"]
@@ -200,6 +201,30 @@ def build_parser() -> argparse.ArgumentParser:
     _add_layout_options(transcriber)
     _add_font_options(transcriber)
     transcriber.add_argument("--json", action="store_true")
+
+    translator = sub.add_parser(
+        "translate", help="translate a subtitle file, locally, into another language"
+    )
+    translator.add_argument("subs", help="the .srt to translate")
+    translator.add_argument("-o", "--output", required=True, help="where to write the translation")
+    translator.add_argument(
+        "--from", dest="source", default="ar", help="source language code (default ar)"
+    )
+    translator.add_argument("--to", dest="target", required=True, help="target language code")
+    translator.add_argument(
+        "--docx",
+        default=None,
+        help="also write a Word file with the original and the translation side by side",
+    )
+    translator.add_argument("--title", default="", help="heading for the Word file")
+    translator.add_argument(
+        "--no-download",
+        action="store_true",
+        help="never fetch a language package; fail if it is not already installed",
+    )
+    _add_layout_options(translator)
+    _add_font_options(translator)
+    translator.add_argument("--json", action="store_true")
 
     sub.add_parser("presets", help="list the frame presets")
     fonts = sub.add_parser("fonts", help="list the fonts installed here")
@@ -585,6 +610,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         _warn("no cues found in %s" % args.input)
         return 2
 
+    _report_splits(cues, chooser, preset)
     dominant = chooser.dominant_face([cue.text for cue in cues])
     chooser.set_document_face(dominant)
     events = build_scripted_events(cues, chooser, preset.max_text_width, preset.max_lines)
@@ -690,6 +716,7 @@ def _cmd_burn(args: argparse.Namespace) -> int:
         if not cues:
             _warn("no captions found in %s" % source)
             return 2
+        _report_splits(cues, chooser, preset)
         dominant = chooser.dominant_face([cue.text for cue in cues])
         chooser.set_document_face(dominant)
         events = build_scripted_events(cues, chooser, preset.max_text_width, preset.max_lines)
@@ -755,6 +782,31 @@ def _cmd_burn(args: argparse.Namespace) -> int:
         print("%s: %d captions burned, %dx%d" % (args.output, len(events or []), preset.width, preset.height))
         print("subtitle file kept at %s" % ass_path)
     return 0
+
+
+def _count_over_long(cues, chooser, preset) -> int:
+    """How many cues the frame cannot hold in one go, so they will be split."""
+    from .breaks import normalize, wrap_report
+
+    count = 0
+    for cue in cues:
+        text = normalize(cue.text).strip()
+        if not text:
+            continue
+        measurer = chooser.measurer_for(text)
+        if len(wrap_report(text, measurer, preset.max_text_width).lines) > preset.max_lines:
+            count += 1
+    return count
+
+
+def _report_splits(cues, chooser, preset) -> None:
+    count = _count_over_long(cues, chooser, preset)
+    if count:
+        _warn(
+            "%d of %d cues need more than %d lines; each is split into consecutive "
+            "cues over its own span, so no text is lost and the timing is kept"
+            % (count, len(cues), preset.max_lines)
+        )
 
 
 def _cmd_transcribe(args: argparse.Namespace) -> int:
@@ -838,6 +890,84 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_translate(args: argparse.Namespace) -> int:
+    if not os.path.exists(args.subs):
+        _warn("no such file: %s" % args.subs)
+        return 2
+    with open(args.subs, encoding="utf-8") as handle:
+        cues = parse_srt(handle.read())
+    if not cues:
+        _warn("%s has no cues" % args.subs)
+        return 2
+    preset = _layout(args)
+
+    ensure_pair(args.source, args.target, allow_download=not args.no_download, on_progress=_warn)
+    chooser = _chooser(args, preset)
+    translated, translated_texts, splits = translate_cues(
+        cues,
+        args.source,
+        args.target,
+        chooser.measurer_for,
+        preset.max_text_width,
+        preset.max_lines,
+    )
+    write_srt(translated, args.output)
+
+    docx_path = None
+    if args.docx:
+        from .scripts import is_rtl_script, caption_script
+
+        original_script = caption_script(" ".join(" ".join(cue.lines) for cue in cues))
+        write_docx(
+            cues,
+            args.docx,
+            title=args.title or os.path.basename(args.subs),
+            language=language_name(args.source),
+            target_language=language_name(args.target),
+            translations=[[text] for text in translated_texts],
+            right_to_left=is_rtl_script(original_script),
+        )
+        docx_path = args.docx
+
+    if splits:
+        _warn(
+            "%d of %d translated cues needed more than %d lines; each was split "
+            "into consecutive cues over the same time span, so no text is lost "
+            "and the timing is kept"
+            % (splits, len(cues), preset.max_lines)
+        )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "output": args.output,
+                    "docx": docx_path,
+                    "source": args.source,
+                    "target": args.target,
+                    "cues": len(translated),
+                    "split": splits,
+                    "frame": [preset.width, preset.height],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(
+            "%s: %d cues, %s to %s%s"
+            % (
+                args.output,
+                len(translated),
+                args.source,
+                args.target,
+                "" if not splits else ", %d split over %d lines" % (splits, preset.max_lines),
+            )
+        )
+        if docx_path:
+            print("Word file: %s" % docx_path)
+    return 0
+
+
 def _cmd_presets(_args: argparse.Namespace) -> int:
     print("%-8s %-11s %s" % ("NAME", "FRAME", "SAFE AREA"))
     for preset in PRESETS.values():
@@ -871,6 +1001,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return _cmd_burn(args)
         if args.command == "transcribe":
             return _cmd_transcribe(args)
+        if args.command == "translate":
+            return _cmd_translate(args)
         if args.command == "presets":
             return _cmd_presets(args)
         if args.command == "fonts":
@@ -881,7 +1013,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except FfmpegError as exc:
         _warn(str(exc))
         return 4
-    except TranscribeError as exc:
+    except (TranscribeError, TranslateError) as exc:
         _warn(str(exc))
         return 5
     except (ValueError, KeyError) as exc:
