@@ -4,6 +4,7 @@ import unittest
 
 from satar.subtitles import (
     Cue,
+    SubtitleError,
     build_events,
     parse_srt,
     parse_subtitles,
@@ -84,6 +85,65 @@ class VttTests(unittest.TestCase):
     def test_plain_text_is_not_a_subtitle_file(self):
         with self.assertRaises(ValueError):
             parse_subtitles("مجرد نص عادي")
+
+
+class MalformedCueTests(unittest.TestCase):
+    """A cue that cannot be read stops the run; it is never dropped.
+
+    0.1.6 caught the ValueError from the timestamp parser and skipped the
+    block, so a caption disappeared from the video and the exit code was 0.
+    """
+
+    def test_unreadable_srt_timestamp_names_the_cue(self):
+        srt = (
+            "1\n00:00:xx,000 --> 00:00:02,000\nسطر أول\n\n"
+            "2\n00:00:03,000 --> 00:00:05,000\nسطر ثان\n"
+        )
+        with self.assertRaises(SubtitleError) as caught:
+            parse_srt(srt)
+        message = str(caught.exception)
+        self.assertIn("cue 1", message)
+        self.assertIn("00:00:xx,000", message)
+
+    def test_unreadable_vtt_timestamp_names_the_cue(self):
+        vtt = "WEBVTT\n\n00:00:xx.000 --> 00:00:02.000\nسطر\n"
+        with self.assertRaises(SubtitleError) as caught:
+            parse_vtt(vtt)
+        message = str(caught.exception)
+        self.assertIn("VTT cue 1", message)
+        self.assertIn("00:00:xx.000", message)
+
+    def test_out_of_range_field_is_rejected(self):
+        with self.assertRaises(SubtitleError) as caught:
+            parse_srt("1\n99:99:99,999 --> 99:99:59,000\nسطر\n")
+        self.assertIn("minutes out of range", str(caught.exception))
+
+    def test_out_of_range_seconds_are_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_timecode("00:01:99,000")
+
+    def test_cue_ending_before_it_starts_is_rejected(self):
+        with self.assertRaises(SubtitleError) as caught:
+            parse_srt("1\n00:00:05,000 --> 00:00:02,000\nسطر\n")
+        self.assertIn("before it starts", str(caught.exception))
+
+    def test_block_without_a_timestamp_line_is_reported(self):
+        with self.assertRaises(SubtitleError) as caught:
+            parse_srt("1\n00:00:01,000 --> 00:00:02,000\nسطر\n\n2\nسطر بلا وقت\n")
+        self.assertIn("no timestamp line", str(caught.exception))
+
+    def test_a_stray_cue_number_loses_nothing(self):
+        cues = parse_srt("1\n00:00:01,000 --> 00:00:02,000\nسطر\n\n2\n")
+        self.assertEqual(len(cues), 1)
+
+    def test_the_error_is_a_value_error_for_callers(self):
+        # The CLI turns ValueError into exit code 2, and so does anything else
+        # that already wrapped this parser.
+        self.assertTrue(issubclass(SubtitleError, ValueError))
+
+    def test_good_files_still_parse(self):
+        self.assertEqual(len(parse_srt(SRT)), 2)
+        self.assertEqual(len(parse_vtt(VTT)), 2)
 
 
 class TextToCueTests(unittest.TestCase):
