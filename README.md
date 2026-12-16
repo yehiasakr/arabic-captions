@@ -18,9 +18,11 @@ measured in a face chosen from its own characters and carries its own base
 direction, so one subtitle file can hold an Arabic caption, a Hebrew caption
 and an English one and every one of them reads correctly. Verified here, with
 the width libass draws checked against the width sutur measured: **Arabic,
-Hebrew, Latin, Cyrillic, Greek, Devanagari, Chinese and Japanese**. Thai is not
-supported: it has no spaces between words, so breaking it needs a dictionary.
-See [Scripts](#scripts) and [Known limits](#known-limits).
+Hebrew, Cyrillic, Greek, Devanagari, Chinese and Japanese**, and in Latin
+script **English, French, German and Spanish**, each against the rules its own
+typography needs. Thai is not supported: it has no spaces between words, so
+breaking it needs a dictionary. See [Scripts](#scripts) and
+[Known limits](#known-limits).
 
 The Arabic is still the headline, because it is the hardest case and the one
 this library was written for: joined letters measured as they are drawn, a `%`
@@ -108,6 +110,24 @@ mixed.ass: 7 captions, 1920x1080, Noto Sans 52px
 faces used: Droid Sans Fallback, Noto Sans, Noto Sans Arabic, Noto Sans
 Devanagari, Noto Sans Hebrew
 ```
+
+### The Latin-script languages
+
+English, French, German and Spanish share a script and not much else, so each
+is checked against the rule that matters to it:
+
+| language | what is checked |
+|---|---|
+| German | `ß` and the umlauts survive the wrap, and a compound longer than the frame (`Geschwindigkeitsbegrenzung`, `Rechtsschutzversicherung`) is split across lines without overflowing the safe area and without leaving a single-character line. Every other word stays whole. |
+| French | a line never ends before `! ? : ;` or `»`, never starts with `»`, and never breaks inside a guillemet pair or inside `l'économie`. The narrow no-break space (U+202F) French puts before `! ? : ;` and inside `« »` is kept as a character, not flattened to a space, so the line breaks where the writer meant. |
+| Spanish | `ñ`, `¿` and `¡`, and no line ever ends on `¿` or `¡`: the opener stays with the word it opens, even when the writer left a space after it. |
+| English | a long URL breaks at its own slashes and hyphens rather than mid-word, and a quoted phrase keeps its words. |
+
+A Latin name inside an Arabic or Hebrew caption is the exception, and stays in
+one piece: `BNP Paribas` is a name, and a caption in Arabic does not break
+between its two words. That is the only case where consecutive Latin words are
+glued together; in a Latin, Cyrillic or Greek caption the words break on their
+spaces like any other script.
 
 Chinese, Japanese and Thai have no spaces between words, so they cannot be
 broken on spaces. Han and kana captions are broken between characters, which

@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.0.1 - 2026-12-16
+
+**2.0.0 broke words in half in every caption written in a Latin script, and in
+Cyrillic and Greek too.** The tokenizer glued every run of Latin letters into
+one token - a 0.1.7 rule that exists so "BNP Paribas" is not split inside an
+Arabic caption. In a caption that is itself Latin it made the whole sentence
+one unbreakable token, so the oversized-token path cut it in half:
+"Die Geschwindigkeitsbegr" / "enzung", "L'économie française a ch" / "angé",
+"\"we will not raise taxes thi" / "s year\"". Every word in an English,
+French, German, Spanish, Cyrillic or Greek caption could be cut.
+
+Arabic was never affected. The glue rule is exactly what an Arabic caption
+needs, and a caption in Arabic took the path it was written for; the tests that
+cover it - `tests/test_breaks.py::LatinPhraseTests::
+test_a_latin_name_is_not_split_across_lines`, and the Hebrew equivalent in
+`tests/test_languages.py` - are unchanged and still hold.
+
+The glue now applies only when the caption's own script is right to left, which
+is the case it was written for; everywhere else words break on their spaces.
+Alongside it, four smaller things:
+
+- the oversized path rebalances its pieces so no line is left a single
+  character, and prefers to break after `/ - . = &`, so a long URL breaks at
+  its slashes instead of mid-word;
+- `¿` and `¡` joined the characters that may not end a line, so a Spanish
+  opener stays with the word it opens;
+- the no-break spaces (U+00A0 and the narrow U+202F) are kept instead of being
+  collapsed to a plain space, so French keeps the narrow space before
+  `! ? : ;` and inside `« »`;
+- the line-breaking rules are now per script, and Latin, Cyrillic and Greek
+  captions break on spaces like any other script.
+
+English, French, German and Spanish are verified with rendered frames and a
+test per rule: compounds and umlauts in German, punctuation, guillemets and the
+apostrophe in French, the openers and the eñe in Spanish, URLs and quoted
+phrases in English, plus Cyrillic and Greek for the same defect.
+`tests/test_languages.py`.
+
 ## 2.0.0 - 2026-12-16
 
 The caption engine is generalised: one subtitle file can now hold captions in
