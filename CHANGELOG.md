@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.2 - 2026-12-16
+
+The calibration test failed on CI with the same number 0.1.0 produced,
+0.8010104489608451 for `تقرير BNP Paribas`, while passing locally. Both
+things were true, and the reason matters.
+
+When the caption font cannot draw a character, libass substitutes a face of
+its own choosing and draws it at a size of its own choosing. satar measured
+the substitute it expected and left the rest to libass, so on a machine where
+fontconfig handed libass something else the measured width stopped matching
+the drawn one. The 0.1.1 fallback chain made the guess better without
+removing it, which is why the number did not move by a digit.
+
+Runs that the caption font cannot draw are now named and sized explicitly in
+the ASS: `{\fn Noto Sans\fs87.2}` for a Latin word, with `\fn`/`\fs` for
+the caption font after it. The drawn run is the file that was measured, at
+the size it was measured, so nothing is left for libass to decide. The name
+is only used when fontconfig maps that family back to the same file; when it
+does not, satar falls back to pinning the size alone.
+
+Verified across six caption fonts, including two that cannot set Arabic at
+all: every case now draws between 98.7% and 100.1% of the measured width.
+`docs/check_calibration.py` prints that table, and CI runs it as its own
+step, so the number is visible in the log instead of hidden inside a test.
+
+Also in this release:
+
+- `tests/test_render.py` calibrates against every caption font it can find
+  (Noto Sans Arabic, Noto Naskh, Noto Kufi, DejaVu Sans, DejaVu Serif), not
+  just whichever one resolves first. A green run on one machine now means
+  something on another.
+
 ## 0.1.1 - 2026-12-16
 
 Fixes found by CI and by the first publish.

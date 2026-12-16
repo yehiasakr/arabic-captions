@@ -211,18 +211,27 @@ render tests check this against ffmpeg's own output.
 
 ### Substituted glyphs are pinned to one size
 
-Noto Sans Arabic has no Latin letters, no `%` and no `?`. libass fills those
-in from another font, but it draws the substitute at the raw `Fontsize`
-instead of the scaled size, so a `%` inside an Arabic caption comes out
-visibly bigger than the digits beside it. That is the oversized `%` in the
-"before" picture above.
+Noto Sans Arabic has no Latin letters, no `%` and no `?`. Left alone, libass
+picks a substitute face and a size for those characters itself, and the size
+it picks is not the one the line was measured at: a `%` inside an Arabic
+caption comes out bigger than the digits beside it, and a Latin word throws
+the line length off. That is the oversized `%` in the "before" picture.
 
-satar measures those runs at the size they will really be drawn, and wraps
-them in `{\fs...}` so they come out at the caption's size instead. Pass
-`--fallback-size raw` to leave libass alone.
+satar does not leave it to libass. Every run the caption font cannot draw is
+named and sized in the ASS itself:
 
-The better fix is a font that covers both scripts, so satar warns when your
-font is missing characters and names a few that are not.
+```
+12.5{\fn Noto Sans\fs87.2}%{\fn Noto Sans Arabic\fs135.2} من عائدات
+```
+
+`\fs` is chosen so that the run is drawn at exactly the em the line was
+measured at, which is what makes the width guarantee hold on a machine whose
+fonts are not the ones satar was developed against. `\fn` is only used when
+fontconfig maps that family back to the same file; otherwise only the size is
+pinned. Pass `--fallback-size raw` to leave libass alone entirely.
+
+The better fix is still a font that covers both scripts, so satar warns when
+your font is missing letters and names a few that are not.
 
 ### Breaking
 
@@ -300,6 +309,7 @@ The pieces are usable on their own: `satar.fonts.load_face`,
 
 ```bash
 python -m unittest discover -s tests -t .
+python docs/check_calibration.py     # measured vs drawn, per font
 ```
 
 Standard library `unittest`, no test dependencies. Tests that need a font or
