@@ -50,6 +50,14 @@ STRINGS: Dict[str, Tuple[str, str]] = {
         "The first run downloads a 484 MB speech model once, then everything works offline.",
         "أول تشغيل ينزّل نموذجًا للكلام بحجم 484 ميغابايت مرة واحدة، وبعدها يعمل كل شيء بلا إنترنت.",
     ),
+    "model_label": ("Speech model", "نموذج الكلام"),
+    "model_small": ("small, 484 MB", "small، 484 ميغابايت"),
+    "model_medium": ("medium, about 1.5 GB", "medium، نحو 1.5 غيغابايت"),
+    "model_large": ("large-v3, about 3.1 GB", "large-v3، نحو 3.1 غيغابايت"),
+    "model_note": (
+        "Bigger is slower and needs more memory: medium wants several GB, large-v3 more. On a machine without that memory the model fails with a message saying so; it does not fall back silently.",
+        "الأكبر أبطأ ويحتاج ذاكرة أكثر: medium يحتاج عدة غيغابايتات وlarge-v3 أكثر. وعلى جهاز بلا هذه الذاكرة يفشل النموذج برسالة توضح ذلك، ولا يتراجع بصمت.",
+    ),
     "draft_note": (
         "You get a draft to correct against the audio, not a finished transcript.",
         "تحصل على مسودة تصحّحها على الصوت، لا على نص نهائي.",
@@ -113,11 +121,12 @@ def pick_language(accept_language: str = "", requested: str = "") -> str:
 class Job:
     """One upload on its way through the chain."""
 
-    def __init__(self, name: str, target: str, source: str, keep_original: bool, lang: str = "en"):
+    def __init__(self, name: str, target: str, source: str, keep_original: bool, lang: str = "en", model: str = ""):
         self.id = uuid.uuid4().hex[:12]
         self.name = name
         self.target = target
         self.source = source
+        self.model = model
         self.keep_original = keep_original
         self.lang = lang
         self.step_key = "step_waiting"
@@ -164,8 +173,8 @@ class JobManager:
         self.runner = runner or self._run
         self._lock = threading.Lock()
 
-    def create(self, name: str, upload_path: str, target: str, source: str = "", keep_original: bool = False, lang: str = "en") -> Job:
-        job = Job(name, target, source, keep_original, lang)
+    def create(self, name: str, upload_path: str, target: str, source: str = "", keep_original: bool = False, lang: str = "en", model: str = "") -> Job:
+        job = Job(name, target, source, keep_original, lang, model)
         with self._lock:
             self.jobs[job.id] = job
         folder = os.path.join(self.work_root, job.id)
@@ -226,7 +235,12 @@ class JobManager:
                     job.set_step("step_transcribing", 0.05 + 0.65 * share)
 
             job.set_step("step_transcribing", 0.05, T(job.lang, "msg_listening"))
-            transcript = transcribe(job.upload, language=job.source or None, on_progress=progress)
+            transcript = transcribe(
+                job.upload,
+                model=job.model or None,
+                language=job.source or None,
+                on_progress=progress,
+            )
             if not transcript.segments:
                 raise TranscribeError(T(job.lang, "err_no_speech", job.name, job.name))
             frame = (1080, 1920)
@@ -392,6 +406,14 @@ def render_page(lang: str = "en") -> str:
   <option value="de">Deutsch</option>
 </select>
 
+<label for="model">%(model_label)s</label>
+<select id="model">
+  <option value="small" selected>%(model_small)s</option>
+  <option value="medium">%(model_medium)s</option>
+  <option value="large-v3">%(model_large)s</option>
+</select>
+<p class="note">%(model_note)s</p>
+
 <p><button class="go" id="go" disabled>%(start)s</button></p>
 <p class="note">%(first_run)s<br>%(draft_note)s</p>
 
@@ -430,6 +452,7 @@ go.addEventListener('click', async () => {
   body.append('target', document.getElementById('target').value);
   body.append('source', document.getElementById('source').value);
   body.append('lang', LANG);
+  body.append('model', document.getElementById('model').value);
   status.innerHTML = '<div class="bar"><span></span></div><div class="step">' + T.uploading + '</div>';
   const response = await fetch('/api/jobs', { method: 'POST', body });
   if (!response.ok) {
@@ -476,6 +499,11 @@ async function poll(id) {
         "audio_is_in": strings["audio_is_in"],
         "detect": strings["detect"],
         "start": strings["start"],
+        "model_label": strings["model_label"],
+        "model_small": strings["model_small"],
+        "model_medium": strings["model_medium"],
+        "model_large": strings["model_large"],
+        "model_note": strings["model_note"],
         "first_run": strings["first_run"],
         "draft_note": strings["draft_note"],
         "switch": strings["switch"],
@@ -597,6 +625,7 @@ def make_handler(manager: JobManager, host: str):
                 target=fields.get("target", ""),
                 source=fields.get("source", ""),
                 lang=lang if lang in ("ar", "en") else "en",
+                model=fields.get("model", ""),
             )
             self._send(200, json.dumps({"id": job.id}).encode("utf-8"), "application/json")
 

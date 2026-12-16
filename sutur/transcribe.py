@@ -86,6 +86,28 @@ def have_engine() -> bool:
     return True
 
 
+_MEMORY_WORDS = ("out of memory", "insufficient memory", "bad_alloc", "cannot allocate",
+                 "not enough memory", "memory allocation", "std::bad_alloc", "killed")
+
+SMALLER_MODEL = {"medium": "small", "large-v3": "small", "large": "small", "base": "tiny"}
+
+
+def _looks_like_memory_failure(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(word in text for word in _MEMORY_WORDS)
+
+
+def _memory_message(model: str) -> str:
+    """What to say when the model will not fit in this machine's memory."""
+    smaller = SMALLER_MODEL.get(model, "base")
+    return (
+        "the %s model needs more memory than this computer has, so it could not "
+        "be loaded. Try the smaller %s model (about %s): sutur transcribe FILE "
+        "-o OUT.srt --model %s"
+        % (model, smaller, MODEL_SIZES.get(smaller, "a smaller download"), smaller)
+    )
+
+
 def _load_engine(model: str):
     try:
         from faster_whisper import WhisperModel
@@ -104,6 +126,8 @@ def _load_engine(model: str):
             download_root=directory,
         )
     except Exception as exc:
+        if _looks_like_memory_failure(exc):
+            raise TranscribeError(_memory_message(model)) from exc
         raise TranscribeError(
             "could not load the Whisper model %r: %s. The first run downloads "
             "it (%s for %s) and keeps it in the Hugging Face cache; pass "
@@ -193,7 +217,7 @@ def _candidate_languages(engine, path) -> List[str]:
     return [code for code, _score in ranked[:3]] or [detected]
 
 
-def _collect(engine, path, language, beam_size, vad_filter, on_progress, word_timestamps=True):
+def _collect(engine, path, language, beam_size, vad_filter, on_progress, word_timestamps=True, model=""):
     """Run one engine over the file and collect its segments."""
     try:
         segments, info = engine.transcribe(
@@ -204,6 +228,8 @@ def _collect(engine, path, language, beam_size, vad_filter, on_progress, word_ti
             vad_filter=vad_filter,
         )
     except Exception as exc:  # pragma: no cover - depends on the machine
+        if _looks_like_memory_failure(exc):
+            raise TranscribeError(_memory_message(model)) from exc
         raise TranscribeError("transcription failed: %s" % exc) from exc
 
     collected: List[Segment] = []
@@ -251,7 +277,9 @@ def transcribe(
         raise TranscribeError("no such file: %s" % path)
     used = model
     engine = _load_engine(model)
-    collected, info = _collect(engine, path, language, beam_size, True, on_progress)
+    collected, info = _collect(
+        engine, path, language, beam_size, True, on_progress, model=model
+    )
 
     if (
         not collected
@@ -276,7 +304,7 @@ def transcribe(
         for candidate in candidates or [None]:
             collected, info = _collect(
                 engine, path, candidate, beam_size, False, on_progress,
-                word_timestamps=False,
+                word_timestamps=False, model=used,
             )
             if sum(len(segment.text) for segment in collected) > sum(
                 len(segment.text) for segment in best
