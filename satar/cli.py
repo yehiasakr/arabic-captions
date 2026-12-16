@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 from typing import Optional, Sequence, Tuple
 
 from . import __version__
@@ -207,6 +208,13 @@ def _measurer(args: argparse.Namespace, preset) -> Measurer:
         face = load_default_face(bold=bold)
     else:
         face = load_face(args.font, bold=bold)
+    if not face.covers_arabic:
+        # libass would substitute another font for every Arabic letter and
+        # draw it at a size we cannot predict, so stop here instead.
+        raise FontError(
+            "%s has no Arabic glyphs, so every caption would be drawn with a "
+            "substituted font. Pick one with: satar fonts" % face.family
+        )
     return Measurer(
         face,
         preset.em_px,
@@ -247,7 +255,14 @@ def _report_font(measurer: Measurer, text: str, as_json: bool) -> None:
             "measuring with estimated widths (Pillow with Raqm not available); "
             "line breaks may be up to ~15% off"
         )
-    substituted = measurer.face.missing(text)
+    # Only letters and digits are worth a warning. A substituted comma or
+    # percent sign is pinned to the right size and is hard to tell apart at
+    # caption size; a substituted Latin word is not.
+    substituted = [
+        ch
+        for ch in measurer.face.missing(text)
+        if unicodedata.category(ch)[0] in ("L", "N")
+    ]
     if substituted:
         _warn(
             "%s has no glyph for %d character(s) in this text: %s - they will be "

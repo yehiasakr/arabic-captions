@@ -34,6 +34,7 @@ __all__ = [
     "list_arabic_fonts",
     "font_search_dirs",
     "DEFAULT_FAMILIES",
+    "ARABIC_SAMPLE",
 ]
 
 #: Where to look for fonts when fontconfig is unavailable.
@@ -49,6 +50,10 @@ FONT_DIRS = (
 )
 
 _EXTENSIONS = (".ttf", ".otf", ".ttc", ".otc")
+
+#: Letters every Arabic font has. Used to tell a font that can set Arabic
+#: from one that only claims to.
+ARABIC_SAMPLE = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 
 #: Tried in order when the user does not name a font.
 DEFAULT_FAMILIES = (
@@ -307,6 +312,18 @@ class Face:
             return True
         return ord(char) in self.codepoints
 
+    @property
+    def covers_arabic(self) -> bool:
+        """True when this face can actually set Arabic text.
+
+        A font that lacks Arabic is the worst case for a caption tool: libass
+        quietly substitutes another font and draws it at the wrong size, so
+        the captions come out with two sizes and the widths are meaningless.
+        """
+        if not self.codepoints:
+            return True
+        return all(ord(char) in self.codepoints for char in ARABIC_SAMPLE)
+
     def missing(self, text: str) -> List[str]:
         """Characters in ``text`` the font has no glyph for, in order, deduped."""
         if not self.codepoints:
@@ -362,15 +379,21 @@ def load_face(path_or_family: str, bold: bool = False) -> Face:
 
 
 def load_default_face(bold: bool = True) -> Face:
-    """The first Arabic-capable font installed here."""
+    """The first font installed here that can really set Arabic."""
     for family in DEFAULT_FAMILIES:
         try:
-            return load_face(family, bold=bold)
+            face = load_face(family, bold=bold)
         except FontError:
             continue
-    available = list_arabic_fonts()
-    if available:
-        return load_face(available[0], bold=bold)
+        if face.covers_arabic:
+            return face
+    for family in list_arabic_fonts():
+        try:
+            face = load_face(family, bold=bold)
+        except FontError:
+            continue
+        if face.covers_arabic:
+            return face
     raise FontError(
         "no Arabic font found on this machine. Install one (for example "
         "fonts-noto-core on Debian/Ubuntu) or pass --font-file path/to/font.ttf"

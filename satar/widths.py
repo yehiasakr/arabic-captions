@@ -23,7 +23,7 @@ letters around it. satar measures that honestly and warns when it happens.
 from __future__ import annotations
 
 import unicodedata
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from .fonts import Face, FontError, load_face
 
@@ -49,7 +49,7 @@ FALLBACK_FAMILIES = (
     "Noto Naskh Arabic",
 )
 
-_DEFAULT_FALLBACK: Dict[bool, Optional[Face]] = {}
+_FALLBACK_CHAIN: Dict[bool, List[Face]] = {}
 
 
 def have_exact_backend() -> bool:
@@ -57,21 +57,32 @@ def have_exact_backend() -> bool:
     return _HAVE_PIL and _HAVE_RAQM
 
 
-def default_fallback_face(bold: bool = True) -> Optional[Face]:
-    """A general-purpose Latin font, used for glyphs the caption font lacks."""
-    if bold in _DEFAULT_FALLBACK:
-        return _DEFAULT_FALLBACK[bold]
-    found: Optional[Face] = None
+def fallback_chain(bold: bool = True) -> List[Face]:
+    """Fonts to try, in order, for glyphs the caption font does not have.
+
+    A chain rather than one font: a Latin face covers `%` and `BNP`, an
+    Arabic face covers a caption font that turns out not to have Arabic at
+    all. Each character is measured with the first face in the chain that
+    actually has it, which is also how libass picks.
+    """
+    if bold in _FALLBACK_CHAIN:
+        return _FALLBACK_CHAIN[bold]
+    chain: List[Face] = []
     for family in FALLBACK_FAMILIES:
         try:
             face = load_face(family, bold=bold)
         except FontError:
             continue
         if face.codepoints:
-            found = face
-            break
-    _DEFAULT_FALLBACK[bold] = found
-    return found
+            chain.append(face)
+    _FALLBACK_CHAIN[bold] = chain
+    return chain
+
+
+def default_fallback_face(bold: bool = True) -> Optional[Face]:
+    """The first font of the fallback chain."""
+    chain = fallback_chain(bold)
+    return chain[0] if chain else None
 
 
 # --------------------------------------------------------------------------
@@ -163,7 +174,7 @@ class Measurer:
         self,
         face: Face,
         em_px: float = 62,
-        fallback: Optional[Face] = None,
+        fallback: Optional[Union[Face, Sequence[Face]]] = None,
         backend: str = "auto",
         bold: bool = True,
         fallback_matched: bool = True,
@@ -172,7 +183,12 @@ class Measurer:
         self.em_px = float(em_px)
         self.bold = bold
         self.fallback_matched = fallback_matched
-        self._fallback = fallback
+        if fallback is None:
+            self._fallback: Optional[List[Face]] = None
+        elif isinstance(fallback, Face):
+            self._fallback = [fallback]
+        else:
+            self._fallback = list(fallback)
         if backend == "auto":
             backend = "pil" if have_exact_backend() else "estimate"
         if backend not in ("pil", "estimate"):
@@ -194,7 +210,7 @@ class Measurer:
         em_px: float = 62,
         bold: bool = True,
         font_file: Optional[str] = None,
-        fallback: Optional[Face] = None,
+        fallback: Optional[Union[Face, Sequence[Face]]] = None,
         backend: str = "auto",
     ) -> "Measurer":
         face = load_face(font_file or family, bold=bold)
@@ -204,8 +220,13 @@ class Measurer:
 
     @property
     def fallback(self) -> Optional[Face]:
+        """The first face used for characters the caption font lacks."""
+        return self.fallbacks[0] if self.fallbacks else None
+
+    @property
+    def fallbacks(self) -> List[Face]:
         if self._fallback is None:
-            self._fallback = default_fallback_face(self.bold)
+            self._fallback = fallback_chain(self.bold)
         return self._fallback
 
     @property
@@ -256,12 +277,16 @@ class Measurer:
         return "".join(parts)
 
     def missing_glyphs(self, text: str) -> List[str]:
-        """Characters in ``text`` no available font can draw."""
-        missing = self.face.missing(text)
-        fallback = self.fallback
-        if not missing or fallback is None:
-            return missing
-        return [ch for ch in missing if not fallback.has(ch)]
+        """Characters in ``text`` that no font on this machine can draw."""
+        missing: List[str] = []
+        for char in text:
+            if char.isspace() or char in missing:
+                continue
+            if not self.face.has(char) and not any(
+                face.has(char) for face in self.fallbacks
+            ):
+                missing.append(char)
+        return missing
 
     # -- internals ------------------------------------------------------------
 
@@ -274,17 +299,23 @@ class Measurer:
             self._fonts[key] = font
         return font
 
+    def face_for(self, char: str) -> Face:
+        """The face libass will use for one character, as far as we can tell."""
+        if char.isspace() or self.face.has(char):
+            return self.face
+        for candidate in self.fallbacks:
+            if candidate.has(char):
+                return candidate
+        return self.face
+
     def _runs(self, text: str) -> List[Tuple[str, Face]]:
-        fallback = self.fallback
         runs: List[Tuple[str, Face]] = []
         current = ""
         current_face = self.face
         for char in text:
             face = current_face
             if not char.isspace():
-                face = self.face
-                if fallback is not None and not self.face.has(char) and fallback.has(char):
-                    face = fallback
+                face = self.face_for(char)
             if face is not current_face and current:
                 runs.append((current, current_face))
                 current = ""
