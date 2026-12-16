@@ -441,6 +441,12 @@ laid out right to left, and the switch at the top of the page changes it either
 way; the errors are written in the same language as the page, not machine
 translated from English.
 
+The page lets you pick the speech model: `small` is the default with its 484 MB
+download, `medium` is about 1.5 GB and wants several GB of memory, `large-v3`
+is about 3.1 GB and wants more. Bigger is slower; on a machine without the
+memory the model fails with a message that says so and names the smaller one,
+rather than falling back on its own.
+
 Nothing is uploaded anywhere: the server listens on 127.0.0.1 only, the files
 never leave the machine, and once the model and language packs are on disk it
 works with the network off. `--port` changes the port, `--no-browser` starts it

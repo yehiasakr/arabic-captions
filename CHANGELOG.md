@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.4.2 - 2026-12-16
+
+- The page lets you choose the speech model: `small` (default, 484 MB download),
+  `medium` (about 1.5 GB, wants several GB of memory) and `large-v3` (about
+  3.1 GB, wants more). The labels carry sizes, not accuracy claims, because the
+  bigger models have not been measured on anything here. A line under the
+  choice says bigger is slower and needs more memory, and that a machine
+  without that memory fails with a message rather than falling back on its own.
+- A model that cannot fit in memory now fails with a sentence instead of a
+  traceback or a silent kill: "the medium model needs more memory than this
+  computer has, so it could not be loaded. Try the smaller small model (about
+  484 MB): sutur transcribe FILE -o OUT.srt --model small". That is the failure
+  we hit ourselves on a 2 GB machine, so a user will hit it too.
+
 ## 2.4.1 - 2026-12-16
 
 **The default model is now `small`, not `base`.** Base is fast and downloads in
