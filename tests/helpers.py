@@ -1,0 +1,89 @@
+"""Shared test helpers: a measurer that works with or without installed fonts."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import unittest
+
+from satar.fonts import Face, FontError, load_face
+from satar.widths import Measurer, have_exact_backend
+
+CANDIDATES = (
+    "Noto Sans Arabic",
+    "Noto Naskh Arabic",
+    "Noto Kufi Arabic",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Noto Sans",
+)
+
+
+def system_face():
+    """A real font file, or None when this machine has none of the candidates."""
+    for family in CANDIDATES:
+        try:
+            return load_face(family, bold=True)
+        except FontError:
+            continue
+    return None
+
+
+def synthetic_face() -> Face:
+    """A face that needs no file, for tests of the estimate backend."""
+    return Face(
+        path="<none>",
+        family="Test Face",
+        units_per_em=1000,
+        ascender=800,
+        descender=-200,
+        codepoints=set(),
+    )
+
+
+def estimate_measurer(em_px: float = 64) -> Measurer:
+    """No font file needed: the estimate backend on a synthetic face."""
+    return Measurer(synthetic_face(), em_px, backend="estimate")
+
+
+def estimate_measurer_for(face, em_px: float = 64) -> Measurer:
+    """The estimate backend on a real face, for comparing with exact widths."""
+    return Measurer(face, em_px, backend="estimate")
+
+
+def exact_measurer(em_px: float = 64):
+    face = system_face()
+    if face is None or not have_exact_backend():
+        raise unittest.SkipTest("no font file or no Pillow/Raqm on this machine")
+    return Measurer(face, em_px, backend="pil")
+
+
+def have_ffmpeg() -> bool:
+    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def have_arabic_font() -> bool:
+    return system_face() is not None
+
+
+def make_video(path: str, seconds: float = 1.0, size: str = "320x240") -> str:
+    """A tiny silent test clip."""
+    subprocess.run(
+        [
+            shutil.which("ffmpeg") or "ffmpeg",
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x203040:s=%s:d=%s" % (size, seconds),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            path,
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
