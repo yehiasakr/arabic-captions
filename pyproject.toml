@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sutur"
-version = "2.3.0"
+version = "2.4.0"
 description = "Captions that fit: measured line breaking and ASS subtitles for ffmpeg, in any script. Arabic first"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,6 +34,7 @@ dependencies = ["Pillow>=9.2"]
 dev = ["pytest>=7"]
 transcribe = ["faster-whisper>=1.0"]
 translate = ["ctranslate2>=4.0", "sentencepiece>=0.2.0"]
+ui = ["faster-whisper>=1.0", "ctranslate2>=4.0", "sentencepiece>=0.2.0"]
 
 [project.scripts]
 sutur = "sutur.cli:main"

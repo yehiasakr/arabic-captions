@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.4.0 - 2026-12-16
+
+**A page instead of a command.** `pip install "sutur[ui]"` and `sutur ui`
+starts a local server and opens a page where a video or a subtitle file can be
+dragged in, a target language chosen, and the subtitles and the Word file
+downloaded when it finishes. Same chain, same defaults, same functions the
+command line uses.
+
+- One page, no setup steps: drop a file, pick a language, press start.
+- Progress says which step it is on, what it is doing, and about how long is
+  left.
+- Errors are written to be acted on: "notes.txt is not a video or a subtitle
+  file. Drop an .mp4, .mov, .mkv, .wav, .mp3, .srt or .vtt." Never a traceback.
+- The server listens on 127.0.0.1 only and nothing is uploaded anywhere; with
+  the model and language packs on disk it works offline.
+- The page is in Arabic and English, chosen from the browser's language and
+  switchable on the page, with the Arabic page laid out right to left and its
+  errors written in Arabic rather than translated from the English at runtime.
+  Every string is one key in `STRINGS` with both languages on the same line, so
+  the two pages cannot drift apart.
+- The page is standard library, so the UI adds no framework. The `ui` extra is
+  the two engines together: 461 MB in a fresh virtual environment, measured.
+
 ## 2.3.0 - 2026-12-16
 
 **Translation no longer needs argostranslate, torch or the CUDA libraries.**

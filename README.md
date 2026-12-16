@@ -389,6 +389,33 @@ That is the one thing to check before a translation goes anywhere. A glossary
 is the fix for the names you know are coming; for the rest, read it against the
 original in the Word file.
 
+## A page instead of a command
+
+```bash
+pip install "sutur[ui]"
+sutur ui
+```
+
+That starts a server on this computer and opens a page at
+http://127.0.0.1:8765/. Drag in a video or a subtitle file, choose a language,
+press start, and download the subtitles and the Word file when it finishes. It
+is the same chain as the commands above, with the same defaults, and the page
+tells you which step it is on and roughly how long is left.
+
+The page is in Arabic and in English. An Arabic browser gets the Arabic page,
+laid out right to left, and the switch at the top of the page changes it either
+way; the errors are written in the same language as the page, not machine
+translated from English.
+
+Nothing is uploaded anywhere: the server listens on 127.0.0.1 only, the files
+never leave the machine, and once the model and language packs are on disk it
+works with the network off. `--port` changes the port, `--no-browser` starts it
+without opening a window.
+
+The `ui` extra is the two engines together: **461 MB** in a fresh virtual
+environment, measured, which is faster-whisper's dependencies plus CTranslate2
+and numpy. The page itself is standard library, so it adds nothing of its own.
+
 ## Frame presets
 
 | preset | frame | margins L / R / T / B | text | lines |
@@ -422,6 +449,7 @@ sutur build INPUT -o OUT.ass [--duration SECONDS] [options]
 sutur break TEXT [--file FILE] [options]
 sutur transcribe VIDEO -o OUT.srt [--lang CODE] [--model NAME] [--docx OUT.docx]
 sutur translate IN.srt --to LANG -o OUT.srt [--from CODE] [--terms FILE] [--docx OUT.docx]
+sutur ui [--port 8765] [--no-browser]
 sutur presets
 sutur fonts
 ```
