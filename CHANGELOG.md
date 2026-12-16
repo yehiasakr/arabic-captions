@@ -1,5 +1,83 @@
 # Changelog
 
+## 2.0.0 - 2026-12-16
+
+The caption engine is generalised: one subtitle file can now hold captions in
+several scripts, and each one is set in a face that can draw it, reading the
+way its own script reads. Arabic is still the headline, and Arabic input that
+asks the face to draw nothing it lacks comes out exactly as 0.1.7 wrote it.
+
+**The direction was the file's, now it is the caption's.** 0.1.x wrapped a
+line in U+202B ... U+202C whenever the line carried any Arabic, and left a
+line with none alone. That is the right answer for a file in one language and
+the wrong one for a file in four: a Hebrew caption, a Persian caption and an
+Arabic one all need the same treatment, and a line inside an Arabic caption
+that happens to be a Latin name needs the caption's direction, not its own.
+The direction now comes from the caption's first strong character, every line
+of the caption carries it, and a caption that reads left to right says so with
+U+202A ... U+202C, which is what stops a line that opens in Arabic from
+flipping under it. A caption that reads right to left is also aligned to the
+right when the alignment is left or right, per caption, with an `\an`
+override on the event. For pure Arabic input with nothing the face has to
+borrow, the ASS file is byte for byte what 0.1.7 wrote, apart from the two
+lines that name the tool.
+
+**The font was the file's, now it is the caption's.** The tiered choice 0.1.7
+settled for Arabic - faces drawn for the script first, then general faces that
+carry it, then whatever fontconfig lists for the language - is now asked of
+every script sutur knows, and answered per caption. A Devanagari caption is
+set in a Devanagari face, a Hebrew one in a Hebrew face, a Cyrillic one in a
+face with Cyrillic in it, and a mixed Arabic and Latin caption stays on one
+Arabic-designed face when that face has the Latin, because one face at one
+size is the point. The style names the face most captions use; a caption in
+another face names its own with `\fn` and `\fs`, sized so every caption comes
+out at the same em. `--font` with a face that cannot draw a caption's script
+is still refused rather than handed to libass to substitute.
+
+**A borrowed glyph is now pinned to the caption's size by default.** When the
+caption face has no glyph for a character - a `%`, a Latin name inside an
+Arabic caption - libass draws that run from another face and sizes it by that
+face's own metrics, so it comes out visibly larger than the line around it.
+That is the defect the library exists to prevent and it was still the default:
+0.1.7 made pinning opt-in (`--fallback-size match`) because an early libass
+laid a pinned line out backwards. On the build this release was verified on,
+ffmpeg 8.1.3 with libass 0.17.5, FriBidi 1.0.8 and HarfBuzz 2.7.4, the
+direction marker and the pinning work together and nothing is reordered, so
+`match` is the default and `raw` is the way out for a build that does reorder.
+The pictures in `docs/` are regenerated with it.
+
+This is the one place where Arabic output moves: a caption the face has to
+borrow a glyph for - Noto Sans Arabic has no `%` - is now measured at the size
+that glyph is drawn at, so the line breaks change with it. Measured on a
+six-cue Arabic SRT: the `%` was 135 ASS units wide in 0.1.7's model and is 87
+in this one, which is what libass actually draws, and one caption that used to
+split in two now fits on one.
+
+**Scripts without spaces are broken between characters.** Chinese and
+Japanese are set that way, so a Han or kana caption is filled to the frame and
+cut, with the closing marks that may not open a line pulled down with the
+character before them. Thai takes the same path and is reported: its words end
+inside a run of characters and only a dictionary or ICU knows where, so 2.0.0
+says so on every run and the README says so up front. It is left out rather
+than half-supported.
+
+**Renamed from satar to sutur.** The package, the console script, the imports
+and the `SUTUR_*` environment variables are `sutur` from this release; 0.1.7
+was the last under the old name, and the entries below keep it because that is
+what it was called then. The GitHub repository still has to be renamed, which
+needs the owner's account: the old URL keeps working through GitHub's redirect
+until it is.
+
+Tests for Latin, Cyrillic, Greek, Hebrew, Devanagari, Han, a mixed Arabic and
+Latin line, and Thai as the unsupported case, each asserting the direction
+chosen and the width libass draws against the width sutur measured.
+`docs/soak.py` runs the twenty-burn and twenty-suite soak the release was
+signed off on, with the direction and font assertions inside the loop.
+
+Apart from the name, nothing moved: the module layout is the one 0.1.7 had,
+the CLI flags are the ones 0.1.7 had, and transcription is still a separate
+step.
+
 ## 0.1.7 - 2026-12-16
 
 Four ways the library was quietly wrong, and what each one does now.
