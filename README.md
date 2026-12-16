@@ -209,29 +209,43 @@ should. satar reads `head` and `hhea` out of the font file and does that
 division, which is why `--font-size 64` gives 64 pixels with any font. The
 render tests check this against ffmpeg's own output.
 
-### Substituted glyphs are pinned to one size
+### The direction is stated in the text, and one font draws the line
 
-Noto Sans Arabic has no Latin letters, no `%` and no `?`. Left alone, libass
-picks a substitute face and a size for those characters itself, and the size
-it picks is not the one the line was measured at: a `%` inside an Arabic
-caption comes out bigger than the digits beside it, and a Latin word throws
-the line length off. That is the oversized `%` in the "before" picture.
-
-satar does not leave it to libass. Every run the caption font cannot draw is
-named and sized in the ASS itself:
+libass decides the paragraph direction of a line from what the line starts
+with. A caption that opens with a number or a Latin word was laid out left to
+right, so `12.5% من عائدات` came out with the number at the far end of the
+line and the words in the wrong order. satar wraps every line that carries
+Arabic in U+202B and U+202C, which states the direction where the text is
+read:
 
 ```
-12.5{\fn Noto Sans\fs87.2}%{\fn Noto Sans Arabic\fs135.2} من عائدات
+‫12.5% من عائدات قناة السويس.‬
 ```
 
-`\fs` is chosen so that the run is drawn at exactly the em the line was
-measured at, which is what makes the width guarantee hold on a machine whose
-fonts are not the ones satar was developed against. `\fn` is only used when
-fontconfig maps that family back to the same file; otherwise only the size is
-pinned. Pass `--fallback-size raw` to leave libass alone entirely.
+Zero width, so nothing measured changes, and a line with no Arabic is left
+alone.
 
-The better fix is still a font that covers both scripts, so satar warns when
-your font is missing letters and names a few that are not.
+The second half is the font. Noto Sans Arabic has no Latin letters and no `%`,
+so libass borrows those glyphs from another face and sizes that face by its
+own metrics: a `%` inside an Arabic caption comes out bigger than the digits
+beside it. That is the oversized `%` in the "before" picture.
+
+satar picks the font in this order:
+
+1. A font drawn for Arabic that can also draw every character of the line:
+   Cairo, Almarai, IBM Plex Sans Arabic, Tajawal, then the Noto Arabic
+   families. One face, one size, and type made for the script.
+2. Noto Sans Arabic, when nothing drawn for Arabic covers the line. It is used
+   anyway, the borrowed glyph keeps libass's size, and satar warns and names
+   fonts that would cover it.
+3. Anything else that covers the line, DejaVu last.
+
+Pinning the borrowed run with `\fn` and `\fs` (`--fallback-size match`) makes
+the size exact, and on the libass builds tested here it also lays the line out
+backwards, which is why it is opt-in and off by default.
+
+`python3 docs/check_order.py --text "12.5% من عائدات"` prints where each word
+of a line lands.
 
 ### Breaking
 
@@ -299,6 +313,12 @@ The pieces are usable on their own: `satar.fonts.load_face`,
   over.
 - Tuned for Arabic. Hebrew would break sensibly but the presets and the
   defaults are sized for Arabic script.
+- A font that covers every character of the line is preferred over
+  substitution, so the common case is one font and one size. When nothing
+  installed covers the text, the borrowed glyph is drawn at libass's size,
+  which can be larger than the caption, and satar warns and names fonts that
+  would cover it. `--fallback-size match` pins the size instead, at the cost
+  of a split line that some libass builds lay out backwards.
 - A font with no Arabic in it is refused rather than used. libass would
   quietly substitute another font for every letter and draw it at a size
   nothing here can predict, so `satar` stops and says so.

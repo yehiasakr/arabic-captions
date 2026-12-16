@@ -1,5 +1,118 @@
 # Changelog
 
+## 0.1.5 - 2026-12-16
+
+Which font satar sets a caption in. No change to the ordering fix, the tests
+or the calibration band.
+
+0.1.4 preferred any installed font that could draw the whole line, which on a
+machine without an Arabic-designed font that covers Latin and the percent sign
+meant a general-purpose face: the size came out right and the Arabic looked
+plain. The order is now:
+
+1. A font drawn for Arabic that can also draw every character of the line -
+   Cairo, Almarai, IBM Plex Sans Arabic, Tajawal, then the Noto Arabic
+   families. One face, one size, and type made for the script.
+2. Noto Sans Arabic, the face people expect, when nothing drawn for Arabic
+   can cover the line. It is used anyway, with the borrowed glyph at libass's
+   size and the warning that names fonts that would cover it.
+3. Anything else that covers the line, DejaVu last.
+
+The demo assets are regenerated with IBM Plex Sans Arabic, which is now
+installed on the build machine, so the README shows an Arabic typeface rather
+than a fallback. Cairo and Almarai were tried first, in the order above, and
+both set the Arabic noticeably smaller than the Latin beside it at the same
+size ("تقارير" next to "BNP Paribas"); IBM Plex Sans Arabic sets the two in
+step, which is why the demo uses it. They stay first in the preference list,
+so anyone who has them installed gets them.
+
+Also fixed: `--font` defaulted to a family name rather than to "pick one", so
+the font chosen by the rules above was measured with but never written into
+the ASS style. The style now names the face that was measured.
+
+## 0.1.4 - 2026-12-16
+
+A caption that reads backwards, part two. 0.1.3 was wrong about the cause.
+
+What was wrong: a line that opens with a digit or a Latin word - "12.5% من
+عائدات قناة السويس", "700 مليون دولار", "تقارير BNP Paribas تتوقع" - was laid
+out left to right by libass, so an Arabic caption read backwards and the
+number came out at the far end of the line. 0.1.3 blamed the inline overrides
+and removed them, which fixed some lines and left these.
+
+The cause: libass takes the paragraph direction from the characters the line
+opens with, and nothing in the text said otherwise. The overrides were a
+second, separate fault - a split line is laid out per run, and that can come
+out backwards too.
+
+What satar does now:
+
+- Every line that carries Arabic is wrapped in U+202B and U+202C. libass
+  reads the direction from those two characters, so the line is laid out the
+  way the text reads no matter what it opens with. Zero width, so no
+  measurement changes, and a line with no Arabic is left alone.
+- The direction is decided by the first strong character, not by counting
+  letters: "تقارير BNP Paribas تتوقع" has more Latin letters than Arabic ones
+  and is still an Arabic line.
+- A font that can draw the whole line is preferred over one that needs a
+  borrowed glyph, so the caption is one face at one size. Noto Sans Arabic
+  has no `%`, and the borrowed `%` came out at twice the caption size.
+- Inline overrides stay off by default, because they are what mirrors a
+  split line. `--fallback-size match` turns them back on for anyone whose
+  libass build keeps the order.
+
+Checked by burning five lines through the CLI and reading the frames:
+digits first, a Latin name in the middle, digits only, pure Arabic, and all of
+them in one line. All five read right to left with the first word at the right
+edge, and every glyph is the caption size. The frames are in the release
+notes; `tests/test_render.py` checks that satar's line is drawn exactly as the
+same text with the two characters written by hand, and differently from the
+same text without them.
+
+Also in this release: the demo text carries all five shapes again, including
+the BNP Paribas line pulled in 0.1.3, and `docs/check_order.py` prints where
+each word of a line lands.
+
+## 0.1.3 - 2026-12-16
+
+A caption that reads backwards. Found in the published demo, and worse than
+the width bug it replaced.
+
+What was wrong: satar split a line with inline ASS overrides (`\fn`/`\fs`)
+to pin the size of characters the caption font could not draw. Splitting a
+line hands the visual order of that line to whichever libass build is
+installed, and builds disagree. On the machine that reported it the line came
+out laid left to right, so an Arabic caption read backwards. Inline overrides
+are gone from the default path; every line is now written in one piece and
+libass orders it exactly as it would have without satar.
+
+Two more things measured while chasing it, both now in the code:
+
+- libass takes the paragraph direction from the alignment. A left-aligned
+  Arabic caption is laid out left to right, which is why the repro at
+  `--align` left showed it. `--align left` on Arabic text now maps to the
+  right-hand alignment, because "left" for a reader of Arabic means the end
+  of the line.
+- A line that mixes Arabic with Latin letters is laid out in logical order
+  even when the font covers both scripts (checked with Noto Sans Arabic,
+  Noto Naskh Arabic and DejaVu Sans, and with a template match rather than
+  by eye). Pure Arabic, and Arabic with digits or a percent sign, are
+  ordered correctly. satar cannot order those runs without placing them
+  itself, so it now says so: the CLI warns which caption line mixes scripts
+  and why it will read wrong.
+
+Not fixed in this release: the mixed-script ordering. Options are to place
+each run with `\pos` and own the layout, or to carry a bidi implementation.
+The demo text no longer mixes scripts, so the published example reads
+correctly.
+
+Also:
+
+- The default font search prefers a font that can draw every character of
+  the text, so the common case needs no substitution at all.
+- `--fallback-size match` still exists for anyone who wants the pinned-size
+  behaviour and knows their libass keeps the order.
+
 ## 0.1.2 - 2026-12-16
 
 The calibration test failed on CI with the same number 0.1.0 produced,
