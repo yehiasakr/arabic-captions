@@ -246,15 +246,17 @@ sutur transcribe interview.mp4 -o interview.srt
 ```
 
 The first run downloads the model once and nothing else leaves the machine
-after that. The default is `base`, because it is the one a laptop finishes a
-ten-minute clip with; `--model` takes a bigger one when the clip is worth it:
+after that. The default is `small`, because `base` is not usable on real
+Arabic audio: measured, `base` got 100% of the words wrong on one clean
+recording and 92% on another, where `small` got 38% and 55%. `--model` takes
+another one when the clip is worth it:
 
 | `--model` | download | roughly |
 |---|---|---|
 | `tiny` | 75 MB | quick, rough |
-| `base` (default) | 145 MB | the one to start with |
-| `small` | 484 MB | better on accented speech |
-| `medium` | 1.5 GB | slow on a CPU |
+| `base` | 145 MB | fast, and wrong on real Arabic audio: see the accuracy table |
+| `small` (default) | 484 MB | the first thing that produces usable text |
+| `medium` | 1.5 GB | the fallback when `small` hears nothing; slow on a CPU |
 | `large-v3` | 3.1 GB | slower still |
 
 Measured here, on one CPU core, with the Arabic voice `ar_JO-kareem-medium`
@@ -272,9 +274,13 @@ sutur transcribe interview.mp4 -o interview.srt --model small  # a bigger model
 sutur transcribe interview.mp4 -o interview.srt --docx interview.docx
 ```
 
-If `base` finds nothing in a file that clearly has sound, sutur says so, gets
-the `small` model once (about 484 MB) and tries again, without you passing a
-flag. It is the difference between an empty subtitle file and a usable one on
+**What this gives you is a draft to correct against the audio, not a finished
+transcript.** Read it beside the recording before it goes anywhere.
+
+The first run downloads the `small` model once, 484 MB, and after that the
+machine works offline. If `small` finds nothing in a file that clearly has
+sound, sutur says so, gets the `medium` model once (about 1.5 GB) and tries
+again, without you passing a flag. It is the difference between an empty subtitle file and a usable one on
 real footage; on a clean recording it never triggers.
 
 The language is detected unless `--lang` names one. `--docx` writes the speech
@@ -344,6 +350,34 @@ These pairs were run here, on this machine, with the sentence
 
 All four read naturally. The English drops an article, which is the kind of
 thing this size of model does and a reader fixes in the Word file.
+
+### Accuracy on real audio, measured
+
+Two Quran recitations from Wikimedia Commons, CC BY-SA 4.0, clean recordings of
+a single male voice, with the text published and exact: Surah Al-Qadr (39 s,
+34 words) and Surah At-Tin (52 s, 38 words). Word error rate against the
+published text, diacritics and punctuation stripped, one core, int8:
+
+| model | Al-Qadr | At-Tin |
+|---|---|---|
+| `base` | **100%** | **92%** |
+| `small` | **38%** | **55%** |
+
+What that looks like. Al-Qadr with `base`: "بس اللي يرح من الرحيم إن ما أنصلنا
+وصلي لي لتنزققة" for "بسم الله الرحمن الرحيم إنا أنزلناه في ليلة القدر". With
+`small` the same verse comes back as "بسم الله الرحمن الرحيم إن أنزلناه في ليلة
+قدر", which is one preposition away from right.
+
+So: **`base` is not usable on real Arabic audio, and `small` is a rough draft,
+not a transcript.** The clean studio voice in the example above is a text to
+speech voice, and that is the one case where `base` is nearly perfect. Recited
+Arabic is the hardest end of the range (elongation, a melodic line, room
+reverb), and ordinary speech will land somewhere between the two, but nobody
+should read a `base` transcript of real footage as finished work.
+
+That is why the fallback to `small` exists, and why the Word file puts the
+original beside the translation: a person has to read it against the audio
+before it goes anywhere.
 
 ### A glossary, for names and places
 
@@ -415,6 +449,14 @@ without opening a window.
 The `ui` extra is the two engines together: **461 MB** in a fresh virtual
 environment, measured, which is faster-whisper's dependencies plus CTranslate2
 and numpy. The page itself is standard library, so it adds nothing of its own.
+
+![the Arabic page after a run](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/ui-arabic.png)
+
+*The Arabic page after a run: the original transcript, the translation and the Word file.*
+
+![the English page](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/ui-english.png)
+
+*The English page, before a file is dropped.*
 
 ## Frame presets
 

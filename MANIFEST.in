@@ -4,4 +4,4 @@ include LICENSE
 recursive-include sutur *.py
 recursive-include tests *.py
 recursive-include examples *.txt *.srt
-recursive-include docs *.py *.sh *.ass
+recursive-include docs *.py *.sh *.ass *.png

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.4.1 - 2026-12-16
+
+**The default model is now `small`, not `base`.** Base is fast and downloads in
+145 MB, and on real Arabic audio it produces confident nonsense: measured at
+100% and 92% word error on two clean recordings with published text, against
+38% and 55% for `small`. A slow draft beats a fast wrong transcript. `base` is
+still there for anyone who wants the speed and knows the cost. The fallback now
+goes from `small` up to `medium` when `small` itself hears nothing, and both the
+page and the README say what the first download costs (484 MB) before the run
+rather than after it.
+
+One plain sentence, here and in the README and on the page: **what this gives a
+journalist is a draft to correct against the audio, not a finished transcript.**
+
+Pictures and a measurement, otherwise no behaviour change.
+
+- The README shows the page, Arabic and English, from screenshots under `docs/`
+  taken from the running interface in Chrome, and the tarball carries them too.
+- The README now states how accurate the transcription actually is on real
+  Arabic audio, with numbers: two Quran recitations from Wikimedia Commons with
+  published text, word error rate 100% and 92% with `base`, 38% and 55% with
+  `small`. `base` is not usable on real Arabic audio; `small` is a draft. The
+  clean studio example in the section above is a text to speech voice, and that
+  is the case where `base` is nearly perfect.
+
 ## 2.4.0 - 2026-12-16
 
 **A page instead of a command.** `pip install "sutur[ui]"` and `sutur ui`
