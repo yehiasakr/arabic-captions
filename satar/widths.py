@@ -22,6 +22,7 @@ letters around it. satar measures that honestly and warns when it happens.
 
 from __future__ import annotations
 
+import os
 import unicodedata
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
@@ -156,6 +157,36 @@ def estimate_width(text: str, em_px: float) -> float:
     return sum(estimate_em(ch) for ch in text) * em_px
 
 
+def _ass_family(family: str) -> str:
+    """A family name safe to put inside an ASS override block."""
+    return family.replace("{", "").replace("}", "").replace("\\", "").strip()
+
+
+_RESOLVES: Dict[Tuple[str, str, bool], bool] = {}
+
+
+def family_resolves_to(face: Face, bold: bool = True) -> bool:
+    """True when fontconfig maps this family name back to this font file.
+
+    ``\\fn`` is only worth emitting if the name leads libass to the file the
+    width was measured from. A family that fontconfig resolves elsewhere (or
+    not at all) is left to libass rather than named.
+    """
+    key = (face.path, face.family, bold)
+    if key in _RESOLVES:
+        return _RESOLVES[key]
+    from .fonts import resolve_font
+
+    try:
+        path = resolve_font(face.family, bold=bold)
+    except FontError:
+        _RESOLVES[key] = False
+        return False
+    ok = os.path.realpath(path) == os.path.realpath(face.path)
+    _RESOLVES[key] = ok
+    return ok
+
+
 # --------------------------------------------------------------------------
 # the measurer
 # --------------------------------------------------------------------------
@@ -254,26 +285,40 @@ class Measurer:
         return total
 
     def ass_text(self, text: str) -> str:
-        """Escape ``text`` for ASS, pinning substituted runs to the caption size.
+        """Escape ``text`` for ASS, naming the face and size of every run.
 
-        libass draws a fallback face at the raw ``Fontsize`` while the caption
-        font is drawn smaller, so a ``%`` or a Latin word comes out visibly
-        larger than the Arabic around it. Wrapping those runs in ``\fs`` puts
-        them back at the size the line was measured at.
+        Leaving a substituted run to libass means guessing twice: which face
+        fontconfig hands over, and what size libass draws it at. Both differ
+        between machines, so the width that was measured stops matching the
+        width on screen. Naming the face (``\fn``) and the Fontsize that
+        produces the measured em (``\fs``) removes the guess: the run is
+        drawn with the file that was measured, at the size it was measured.
         """
         from .ass import escape_text
 
         if not self.fallback_matched:
             return escape_text(text)
-        size = int(round(self.em_px))
-        restore = int(round(self.ass_font_size))
+
+        nameable = family_resolves_to(self.face, self.bold)
+        restore = (
+            "{\\fn%s\\fs%.1f}" % (_ass_family(self.face.family), self.ass_font_size)
+            if nameable
+            else "{\\fs%.1f}" % self.ass_font_size
+        )
         parts: List[str] = []
         for run, face in self._runs(text):
             escaped = escape_text(run)
-            if face is not self.face and size != restore:
-                parts.append("{\\fs%d}%s{\\fs%d}" % (size, escaped, restore))
-            else:
+            if face is self.face:
                 parts.append(escaped)
+                continue
+            size = self.em_px / face.scale if face.scale else self.em_px
+            if family_resolves_to(face, self.bold):
+                parts.append(
+                    "{\\fn%s\\fs%.1f}%s%s"
+                    % (_ass_family(face.family), size, escaped, restore)
+                )
+            else:
+                parts.append("{\\fs%.1f}%s%s" % (size, escaped, restore))
         return "".join(parts)
 
     def missing_glyphs(self, text: str) -> List[str]:
