@@ -140,5 +140,89 @@ class CliTests(unittest.TestCase):
         self.assertRegex(translated[0].text, "[A-Za-z]")
 
 
+class GlossaryTests(unittest.TestCase):
+    def _terms(self, text):
+        import tempfile, os
+        handle = tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False, encoding="utf-8")
+        handle.write(text)
+        handle.close()
+        self.addCleanup(os.unlink, handle.name)
+        return tr.load_terms(handle.name)
+
+    def test_terms_file_parses_comments_and_blanks(self):
+        terms = self._terms("# a comment\n\nقناة السويس = Suez Canal\nاسم = Name\n")
+        self.assertEqual(terms, [("قناة السويس", "Suez Canal"), ("اسم", "Name")])
+
+    def test_a_line_without_an_equals_is_an_error_with_its_number(self):
+        with self.assertRaises(tr.TranslateError) as caught:
+            self._terms("# comment\nقناة السويس Suez Canal\n")
+        self.assertIn("line 2", str(caught.exception))
+
+    def test_masking_keeps_the_term_out_of_the_engines_hands(self):
+        glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
+        masked = glossary.mask("عائدات قناة السويس")
+        self.assertNotIn("قناة السويس", masked)
+        self.assertIn("SUTURTERM0X", masked)
+        # the engine may change the case of the token; it still comes back
+        self.assertEqual(glossary.unmask("revenues of suturterm0x"), "revenues of Suez Canal")
+
+    def test_a_partial_term_is_not_touched(self):
+        glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
+        self.assertEqual(glossary.apply("قناة في القاهرة"), "قناة في القاهرة")
+        self.assertEqual(glossary.apply("عائدات قناة السويس"), "عائدات Suez Canal")
+
+    def test_matching_is_case_sensitive_on_the_source_side(self):
+        glossary = tr.TermGlossary([("Suez", "السويس")])
+        self.assertEqual(glossary.apply("the Suez Canal"), "the السويس Canal")
+        self.assertEqual(glossary.apply("the suez canal"), "the suez canal")
+
+    def test_a_term_the_engine_left_untranslated_is_replaced(self):
+        glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
+        self.assertEqual(glossary.unmask("revenues of قناة السويس"), "revenues of Suez Canal")
+
+    def test_the_glossary_round_trip_through_a_stubbed_engine(self):
+        fake_translate = mock.Mock()
+        fake_translate.translate.side_effect = lambda text, source, target: text.replace(
+            "SUTURTERM0X", "suturterm0x"
+        )
+        packages = mock.Mock()
+        with mock.patch.object(tr, "_engine", return_value=(packages, fake_translate)):
+            out = tr.translate_text(
+                "عائدات قناة السويس",
+                "ar",
+                "en",
+                glossary=tr.TermGlossary([("قناة السويس", "Suez Canal")]),
+            )
+        self.assertEqual(out, "عائدات Suez Canal")
+
+    def test_the_timing_still_does_not_move_with_a_glossary(self):
+        glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
+        fake_translate = mock.Mock()
+        fake_translate.translate.side_effect = lambda text, source, target: "Suez Canal"
+        packages = mock.Mock()
+        with mock.patch.object(tr, "_engine", return_value=(packages, fake_translate)):
+            cues, _texts, _splits = tr.translate_cues(
+                [ARABIC, SHORT], "ar", "en", measurer_for, 300, 2, glossary=glossary
+            )
+        self.assertAlmostEqual(cues[0].start, 0.0)
+        self.assertAlmostEqual(cues[-1].end, 9.48)
+
+    def test_a_missing_terms_file_is_a_clear_error(self):
+        from sutur import cli
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "in.srt")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("1\n00:00:00,000 --> 00:00:02,000\nمرحبا\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli.main([
+                    "translate", source, "--to", "en", "-o", os.path.join(folder, "o.srt"),
+                    "--terms", os.path.join(folder, "nope.tsv"),
+                ])
+        self.assertEqual(code, 2)
+        self.assertIn("no such terms file", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
