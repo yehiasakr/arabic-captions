@@ -151,6 +151,13 @@ or straight from git:
 pip install git+https://github.com/yehiasakr/sutur.git
 ```
 
+Transcription is an optional extra, because it pulls in an engine and a model
+that the rest of the library never touches:
+
+```bash
+pip install "sutur[transcribe]"
+```
+
 Requirements:
 
 - Python 3.10 or newer.
@@ -228,6 +235,64 @@ Or from the shell:
 sutur break "في الشهر الأول من الحرب، فقد الاقتصاد المصري 12.5% من عائدات قناة السويس." --preset reels
 ```
 
+## Transcription
+
+`sutur transcribe` writes subtitles from a video or audio file, with Whisper
+running locally on your own CPU. No account, no key, no service:
+
+```bash
+pip install "sutur[transcribe]"
+sutur transcribe interview.mp4 -o interview.srt
+```
+
+The first run downloads the model once and nothing else leaves the machine
+after that. The default is `base`, because it is the one a laptop finishes a
+ten-minute clip with; `--model` takes a bigger one when the clip is worth it:
+
+| `--model` | download | roughly |
+|---|---|---|
+| `tiny` | 75 MB | quick, rough |
+| `base` (default) | 145 MB | the one to start with |
+| `small` | 484 MB | better on accented speech |
+| `medium` | 1.5 GB | slow on a CPU |
+| `large-v3` | 3.1 GB | slower still |
+
+Measured here, on one CPU core, with the Arabic voice `ar_JO-kareem-medium`
+reading "في الشهر الأول من الحرب، فقد الاقتصاد المصري اثني عشر بالمئة من
+عائدات قناة السويس": 9.64 seconds of speech, `base`, 2.4 seconds to load the
+model and **1.5 seconds to transcribe it**, language detected as `ar` at 0.99.
+That is about six times faster than real time on a single core, so a ten-minute
+clip is a couple of minutes of CPU. The words came back right except one:
+"اثني عشر" was heard as "وثنين عشر". Arabic numbers are where a small model
+shows its limits; `--model small` is the first thing to try.
+
+```bash
+sutur transcribe interview.mp4 -o interview.srt --lang ar      # force Arabic
+sutur transcribe interview.mp4 -o interview.srt --model small  # a bigger model
+sutur transcribe interview.mp4 -o interview.srt --docx interview.docx
+```
+
+The language is detected unless `--lang` names one. `--docx` writes the speech
+as a Word file: a heading with the file name, the language and the date, then a
+table with the timecode of each line and the line itself, so a producer can
+read it, mark it up and send it on.
+
+Whisper's timings are kept as they come out of the engine; sutur does not
+re-spread them. What it does is re-break the lines with the same engine that
+wraps every other caption: the face is chosen from each line's own characters,
+a right-to-left line carries its own direction, and the width is measured the
+way libass draws it. A segment that needs more lines than the frame allows is
+cut only at the start of a word Whisper timed. When there are no word times to
+cut on, the segment stays one cue: a long caption is better than a made-up
+timecode.
+
+The whole thing is an optional extra. Without it `sutur` works exactly as
+before, and `sutur transcribe` says so and names the command to run:
+
+```
+sutur: transcription needs the optional engine, which is not installed: pip install "sutur[transcribe]"
+```
+
 ## Frame presets
 
 | preset | frame | margins L / R / T / B | text | lines |
@@ -259,6 +324,7 @@ the video is scaled to `--size` as well.
 sutur burn VIDEO -o OUT.mp4 (--text FILE | --subs FILE | --ass FILE) [options]
 sutur build INPUT -o OUT.ass [--duration SECONDS] [options]
 sutur break TEXT [--file FILE] [options]
+sutur transcribe VIDEO -o OUT.srt [--lang CODE] [--model NAME] [--docx OUT.docx]
 sutur presets
 sutur fonts
 ```

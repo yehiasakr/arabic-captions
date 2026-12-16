@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.1.0 - 2026-12-16
+
+**Transcription.** `sutur transcribe video.mp4 -o subs.srt` writes subtitles
+from a video or an audio file, with Whisper running locally on the CPU. No
+account, no key, no service: the model downloads once (145 MB for the default
+`base`, 75 MB for `tiny`, up to 3.1 GB for `large-v3`) and nothing else leaves
+the machine. The language is detected unless `--lang` forces one.
+
+Whisper's timings are kept as they come out of the engine; sutur does not
+re-spread them. The lines are re-broken by the same engine that wraps every
+other caption, so a transcribed Arabic clip gets the Arabic face, its own
+right-to-left direction and widths measured as libass draws them. A segment
+that needs more lines than the frame allows is cut only at the start of a word
+Whisper timed; with no word times to cut on it stays one cue rather than being
+given invented timings.
+
+- `--model` picks the Whisper model; `base` is the default because a laptop
+  finishes a ten-minute clip with it.
+- `--docx` writes the speech as a Word file: a heading with the file name, the
+  language and the date, then a table of timecode and line. Written with the
+  standard library, so it adds no dependency.
+- The engine is an optional extra (`pip install "sutur[transcribe]"`), never a
+  hard dependency. Without it the command names the install line and exits 5,
+  with no traceback.
+
+Measured on one CPU core with `faster-whisper` 1.2.1 and the Arabic voice
+`ar_JO-kareem-medium`: 9.64 s of speech, `base` int8, 2.4 s model load and
+1.5 s to transcribe, language `ar` at 0.99. One word in that sentence came
+back wrong ("اثني عشر" as "وثنين عشر"), which is the honest picture of a small
+model on Arabic numbers.
+
 ## 2.0.1 - 2026-12-16
 
 **2.0.0 broke words in half in every caption written in a Latin script, and in
