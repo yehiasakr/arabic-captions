@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.breaks import NO_LINE_START, normalize, tokenize, wrap, wrap_report
+from satar.breaks import NO_LINE_START, has_rtl, normalize, tokenize, wrap, wrap_report
 from satar.widths import Measurer
 
 from .helpers import estimate_measurer, exact_measurer
@@ -110,6 +110,36 @@ class ExactMeasurementTests(unittest.TestCase):
         joined = measurer.width(word)
         separate = sum(measurer.width(letter) for letter in word)
         self.assertLess(joined, separate * 0.85)
+
+
+
+class LatinPhraseTests(unittest.TestCase):
+    """A Latin name stays in one piece, and a line with Arabic is Arabic."""
+
+    def _measurer(self):
+        from .helpers import covering_face
+
+        face = covering_face("تقارير BNP Paribas تتوقع تعافيًا في الربع الثالث من 2026، بشرط عودة الشحن.")
+        if face is None:
+            self.skipTest("no font covers the line")
+        from satar.widths import Measurer
+
+        return Measurer(face, 64, backend="pil")
+
+    def test_a_latin_name_is_not_split_across_lines(self):
+        text = "تقارير BNP Paribas تتوقع تعافيًا في الربع الثالث من 2026، بشرط عودة الشحن."
+        lines = wrap(text, self._measurer(), 848)
+        self.assertGreater(len(lines), 1)
+        joined = " ".join(lines)
+        self.assertIn("BNP Paribas", joined)
+        for line in lines:
+            self.assertNotEqual(line.strip(), "BNP")
+            self.assertFalse(line.startswith("Paribas"), "the name was split: %r" % line)
+
+    def test_a_line_that_opens_with_a_latin_word_is_still_an_arabic_line(self):
+        self.assertTrue(has_rtl("Paribas تتوقع تعافيًا"))
+        self.assertFalse(has_rtl("BNP Paribas"))
+        self.assertTrue(has_rtl("12.5% من عائدات"))
 
 
 if __name__ == "__main__":

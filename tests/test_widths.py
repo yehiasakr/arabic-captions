@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.widths import Measurer, estimate_em, estimate_width, have_exact_backend
+from satar.widths import PDF, RLE, Measurer, estimate_em, estimate_width, have_exact_backend
 
 from .helpers import (
     estimate_measurer,
@@ -75,6 +75,51 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(described["em_px"], 64.0)
         self.assertEqual(described["backend"], "estimate")
         self.assertIn("ass_font_size", described)
+
+
+
+class AssTextTests(unittest.TestCase):
+    """What goes into the ASS text field, character by character."""
+
+    def _measurer(self, **kwargs):
+        from .helpers import covering_face
+
+        face = covering_face() or None
+        if face is None:
+            self.skipTest("no font installed")
+        from satar.widths import Measurer
+
+        return Measurer(face, 64, backend="estimate", **kwargs)
+
+    def test_a_right_to_left_line_is_wrapped_once(self):
+        text = "12.5% من عائدات"
+        out = self._measurer().ass_text(text)
+        self.assertTrue(out.startswith(RLE))
+        self.assertTrue(out.endswith(PDF))
+        self.assertEqual(out.count(RLE), 1)
+        self.assertEqual(out.count(PDF), 1)
+        self.assertIn(text.replace("%", "%"), out)
+
+    def test_a_line_opening_with_latin_is_wrapped_when_it_carries_arabic(self):
+        out = self._measurer().ass_text("Paribas تتوقع تعافيًا")
+        self.assertTrue(out.startswith(RLE))
+        self.assertTrue(out.endswith(PDF))
+
+    def test_a_latin_line_is_not_wrapped(self):
+        out = self._measurer().ass_text("Hello world, 2026")
+        self.assertNotIn(RLE, out)
+        self.assertNotIn(PDF, out)
+
+    def test_the_wrap_survives_the_raw_fallback_size(self):
+        out = self._measurer(fallback_matched=False).ass_text("ألف باء")
+        self.assertTrue(out.startswith(RLE))
+        self.assertTrue(out.endswith(PDF))
+
+    def test_markup_characters_are_escaped_inside_the_wrap(self):
+        out = self._measurer().ass_text("نص {مائل}")
+        self.assertIn("\\{", out)
+        self.assertTrue(out.startswith(RLE))
+        self.assertTrue(out.endswith(PDF))
 
 
 if __name__ == "__main__":

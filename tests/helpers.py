@@ -58,9 +58,25 @@ def estimate_measurer_for(face, em_px: float = 64) -> Measurer:
     return Measurer(face, em_px, backend="estimate")
 
 
-def exact_measurer(em_px: float = 64, family=None):
+def covering_face(text: str = ""):
+    """The first installed face that can draw every character of ``text``.
+
+    Widths are only guaranteed for a font that needs no substitution, so the
+    calibration tests ask for one instead of taking whichever resolves first.
+    """
+    for family in CANDIDATES:
+        try:
+            face = load_face(family, bold=True)
+        except FontError:
+            continue
+        if face.covers_arabic and (not text or not face.missing(text)):
+            return face
+    return None
+
+
+def exact_measurer(em_px: float = 64, family=None, text: str = ""):
     if family is None:
-        face = system_face()
+        face = covering_face(text) or system_face()
     else:
         try:
             face = load_face(family, bold=True)
