@@ -8,10 +8,12 @@ here.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
@@ -93,6 +95,28 @@ class BurnResult:
         return "%s  %dx%d" % (self.output, self.width, self.height)
 
 
+def _temporary_output(destination: str) -> str:
+    """A scratch path beside ``destination`` that ffmpeg can still name.
+
+    The suffix is kept so ffmpeg picks the same muxer it would have picked for
+    the real name; the leading dot keeps it out of the way in a directory
+    listing. Being in the same directory also keeps the final rename on one
+    filesystem, so it is atomic.
+    """
+    directory = os.path.dirname(destination) or "."
+    stem, extension = os.path.splitext(os.path.basename(destination))
+    handle, path = tempfile.mkstemp(
+        prefix="." + stem + ".", suffix=".part" + extension, dir=directory
+    )
+    os.close(handle)
+    # mkstemp creates 0600. The file is about to be the user's video, so give
+    # it the mode a plain open() would have given it.
+    mask = os.umask(0)
+    os.umask(mask)
+    os.chmod(path, 0o666 & ~mask)
+    return path
+
+
 def burn(
     video: str,
     subtitles: str,
@@ -107,7 +131,15 @@ def burn(
     dry_run: bool = False,
     extra_output_args: Sequence[str] = (),
 ) -> BurnResult:
-    """Burn an ASS file into a video with ffmpeg."""
+    """Burn an ASS file into a video with ffmpeg.
+
+    ffmpeg writes to a temporary file beside ``output`` and the file is
+    renamed into place only when the encode succeeds, so an interrupted or
+    failed burn leaves no half-written video where the finished one should be.
+    0.1.6 wrote straight to ``output``: a SIGINT at 40% left a truncated file
+    with the right name, which plays as far as it got and looks like a
+    complete export that lost its tail.
+    """
     if not os.path.exists(video):
         raise FfmpegError("no such video: %s" % video)
     if not os.path.exists(subtitles):
@@ -153,15 +185,36 @@ def burn(
     elif audio == "none":
         command.append("-an")
     command.extend(extra_output_args)
-    command.append(os.path.abspath(output))
+    destination = os.path.abspath(output)
 
     if dry_run:
-        return BurnResult(output=output, command=command, width=width, height=height)
+        return BurnResult(
+            output=output, command=command + [destination], width=width, height=height
+        )
 
-    result = subprocess.run(
-        command, capture_output=True, text=True, cwd=subtitle_dir, check=False
+    directory = os.path.dirname(destination) or "."
+    if not os.path.isdir(directory):
+        raise FfmpegError("no such directory: %s" % directory)
+
+    temporary = _temporary_output(destination)
+    try:
+        result = subprocess.run(
+            command + [temporary],
+            capture_output=True,
+            text=True,
+            cwd=subtitle_dir,
+            check=False,
+        )
+        if result.returncode != 0:
+            tail = "\n".join(result.stderr.strip().splitlines()[-12:])
+            raise FfmpegError("ffmpeg failed:\n%s" % tail)
+        os.replace(temporary, destination)
+    except BaseException:
+        # Covers a failed encode and a Ctrl-C alike: ffmpeg's half-written
+        # file goes, and whatever was at the destination before stays there.
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+    return BurnResult(
+        output=output, command=command + [destination], width=width, height=height
     )
-    if result.returncode != 0:
-        tail = "\n".join(result.stderr.strip().splitlines()[-12:])
-        raise FfmpegError("ffmpeg failed:\n%s" % tail)
-    return BurnResult(output=output, command=command, width=width, height=height)

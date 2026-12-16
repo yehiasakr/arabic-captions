@@ -21,6 +21,7 @@ from .widths import Measurer
 
 __all__ = [
     "Cue",
+    "SubtitleError",
     "parse_srt",
     "parse_vtt",
     "parse_subtitles",
@@ -58,7 +59,14 @@ class Cue:
 
 
 def parse_timecode(value: str) -> float:
-    """Parse ``00:00:01,500``, ``00:00:01.500`` or ``01:02.500`` into seconds."""
+    """Parse ``00:00:01,500``, ``00:00:01.500`` or ``01:02.500`` into seconds.
+
+    Minutes and seconds are clock fields, so they stop at 59: a file that says
+    ``00:99:00,000`` means something satar cannot know, and guessing at it
+    would put the caption at the wrong time. Hours are not a clock field in
+    the same way - ``100:00:00,000`` is a long video, not a typo - so they are
+    left open.
+    """
     text = value.strip()
     match = _TIME_RE.fullmatch(text)
     if match:
@@ -72,6 +80,10 @@ def parse_timecode(value: str) -> float:
         hours = 0
         minutes = int(match.group("m"))
         seconds = int(match.group("s"))
+    if minutes > 59:
+        raise ValueError("minutes out of range 0-59: %r" % value)
+    if seconds > 59:
+        raise ValueError("seconds out of range 0-59: %r" % value)
     fraction = match.group("ms") or "0"
     millis = int(fraction.ljust(3, "0")[:3])
     return hours * 3600 + minutes * 60 + seconds + millis / 1000.0
@@ -100,63 +112,94 @@ def _clean_lines(lines: Sequence[str]) -> List[str]:
     return out
 
 
-def parse_srt(content: str) -> List[Cue]:
-    """Parse an SRT file into cues."""
+class SubtitleError(ValueError):
+    """A subtitle file satar cannot read without losing a caption.
+
+    Raised instead of dropping a cue. A caption tool that silently leaves a
+    line out of the video is worse than one that stops and says which line it
+    could not read, because the loss is invisible until someone watches the
+    result.
+    """
+
+
+_CUE_INDEX_RE = re.compile(r"^\d+$")
+
+#: Blocks a WebVTT file may carry that are not cues.
+_VTT_METADATA = ("NOTE", "STYLE", "REGION", "X-TIMESTAMP-MAP")
+
+
+def _cue_label(lines: Sequence[str], ordinal: int) -> str:
+    """The cue's own index when the file gives one, else its position."""
+    first = lines[0].strip()
+    if _CUE_INDEX_RE.match(first):
+        return first
+    return str(ordinal)
+
+
+def _read_timecode(raw: str, source: str, label: str, line: str) -> float:
+    """``raw`` as seconds, or a :class:`SubtitleError` naming the cue."""
+    try:
+        return parse_timecode(raw)
+    except ValueError as exc:
+        raise SubtitleError(
+            "%s cue %s: %s; the line reads %r"
+            % (source, label, exc, line.strip())
+        ) from None
+
+
+def _parse_cues(content: str, source: str, vtt: bool) -> List[Cue]:
+    """Shared SRT/VTT reader. Never drops a block that carries text."""
     text = content.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
     cues: List[Cue] = []
     for block in re.split(r"\n\s*\n", text):
         lines = [line for line in block.split("\n") if line.strip()]
         if not lines:
             continue
+        if vtt:
+            head = lines[0].strip().upper()
+            if head.startswith("WEBVTT") or head.startswith(_VTT_METADATA):
+                continue
         timing_index = None
         for index, line in enumerate(lines[:3]):
             if _ARROW_RE.search(line):
                 timing_index = index
                 break
+        label = _cue_label(lines, len(cues) + 1)
         if timing_index is None:
-            continue
-        start_raw, _, end_raw = lines[timing_index].partition("-->")
-        end_raw = end_raw.strip().split(" ")[0]
-        try:
-            start = parse_timecode(start_raw)
-            end = parse_timecode(end_raw)
-        except ValueError:
-            continue
+            if len(lines) == 1 and _CUE_INDEX_RE.match(lines[0].strip()):
+                # A stray cue number with no text under it loses nothing.
+                continue
+            raise SubtitleError(
+                "%s cue %s has no timestamp line (a --> b): %r"
+                % (source, label, lines[0].strip())
+            )
+        timing = lines[timing_index]
+        start_raw, _, rest = timing.partition("-->")
+        start_raw = start_raw.strip()
+        end_raw = rest.strip().split(" ")[0] if rest.strip() else ""
+        start = _read_timecode(start_raw, source, label, timing)
+        end = _read_timecode(end_raw, source, label, timing)
+        if end < start:
+            raise SubtitleError(
+                "%s cue %s ends at %r, before it starts at %r"
+                % (source, label, end_raw, start_raw)
+            )
         cues.append(Cue(start, end, _clean_lines(lines[timing_index + 1:])))
     return cues
+
+
+def parse_srt(content: str) -> List[Cue]:
+    """Parse an SRT file into cues.
+
+    Raises :class:`SubtitleError` for a cue whose timestamp cannot be read,
+    whose fields are out of range, or whose end comes before its start.
+    """
+    return _parse_cues(content, "SRT", vtt=False)
 
 
 def parse_vtt(content: str) -> List[Cue]:
-    """Parse a WebVTT file into cues."""
-    text = content.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
-    cues: List[Cue] = []
-    blocks = re.split(r"\n\s*\n", text)
-    for block in blocks:
-        lines = [line for line in block.split("\n") if line.strip()]
-        if not lines:
-            continue
-        if lines[0].strip().upper().startswith("WEBVTT"):
-            lines = lines[1:]
-        if not lines:
-            continue
-        if lines[0].strip().upper().startswith(("NOTE", "STYLE", "REGION")):
-            continue
-        timing_index = None
-        for index, line in enumerate(lines[:3]):
-            if _ARROW_RE.search(line):
-                timing_index = index
-                break
-        if timing_index is None:
-            continue
-        start_raw, _, rest = lines[timing_index].partition("-->")
-        end_raw = rest.strip().split(" ")[0]
-        try:
-            start = parse_timecode(start_raw)
-            end = parse_timecode(end_raw)
-        except ValueError:
-            continue
-        cues.append(Cue(start, end, _clean_lines(lines[timing_index + 1:])))
-    return cues
+    """Parse a WebVTT file into cues. Same strictness as :func:`parse_srt`."""
+    return _parse_cues(content, "VTT", vtt=True)
 
 
 def parse_subtitles(content: str) -> List[Cue]:
@@ -164,8 +207,17 @@ def parse_subtitles(content: str) -> List[Cue]:
     stripped = content.lstrip("\ufeff \t\n")
     if stripped.upper().startswith("WEBVTT"):
         return parse_vtt(content)
-    if "-->" in content:
-        return parse_srt(content) if re.search(r"\d{2}:\d{2}:\d{2},\d{3}", content) else parse_vtt(content)
+    for line in content.splitlines():
+        if "-->" not in line:
+            continue
+        # The separator before the arrow decides it: SRT writes a comma,
+        # VTT a period. Reading it off the arrow line also works when the
+        # timestamp itself is malformed, so the error names the right format.
+        head = line.split("-->")[0]
+        if "," in head:
+            return parse_srt(content)
+        if "." in head:
+            return parse_vtt(content)
     raise ValueError("this does not look like an SRT or VTT file")
 
 

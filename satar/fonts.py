@@ -399,64 +399,75 @@ def load_face(path_or_family: str, bold: bool = False) -> Face:
     return face
 
 
-def load_default_face(bold: bool = True, text: str = "") -> Face:
-    """The font to set this text in, in the order satar prefers.
+def _faces_for(families: Sequence[str], bold: bool) -> List[Face]:
+    """The installed faces from ``families`` that can set Arabic, in order."""
+    faces: List[Face] = []
+    seen = set()
+    for family in families:
+        try:
+            face = load_face(family, bold=bold)
+        except FontError:
+            continue
+        if not face.covers_arabic:
+            continue
+        key = os.path.realpath(face.path)
+        if key in seen:
+            continue
+        seen.add(key)
+        faces.append(face)
+    return faces
 
-    Given the text, the order is:
 
-    1. A font drawn for Arabic that can also draw every character of the line
-       (Cairo, Almarai, IBM Plex Sans Arabic, Tajawal, then the Noto Arabic
-       families). One face, one size, no borrowed glyph, and it is type made
-       for the script.
-    2. Noto Sans Arabic, the face people expect, when nothing drawn for
-       Arabic can cover the line. It is used anyway and the caller warns:
-       the borrowed glyph is drawn at a size satar does not control.
-    3. Anything else that covers the line, DejaVu last.
+def candidate_faces(bold: bool = True) -> List[Face]:
+    """Every face worth choosing, in two tiers.
 
-    Pinning a borrowed glyph to the caption size with inline overrides is the
-    other way to get one size, and it lays the line out backwards on the
-    libass builds tested here, so it is not the default.
+    Tier one is type drawn for Arabic; tier two is a general face that
+    happens to carry Arabic letters. The tiers stay apart because 0.1.5
+    settled that question: a general face draws the whole line at one size but
+    sets the Arabic like an afterthought, and the Arabic is the caption.
     """
-    if text:
-        for family in DEFAULT_FAMILIES:
-            try:
-                face = load_face(family, bold=bold)
-            except FontError:
-                continue
-            if face.covers_arabic and not face.missing(text):
-                return face
-        for family in (EXPECTED_FAMILY,) + tuple(DEFAULT_FAMILIES):
-            try:
-                face = load_face(family, bold=bold)
-            except FontError:
-                continue
-            if face.covers_arabic:
-                return face
-        for family in COVERING_FAMILIES:
-            try:
-                face = load_face(family, bold=bold)
-            except FontError:
-                continue
-            if face.covers_arabic and not face.missing(text):
-                return face
-    for family in DEFAULT_FAMILIES:
-        try:
-            face = load_face(family, bold=bold)
-        except FontError:
-            continue
-        if face.covers_arabic:
-            return face
-    for family in list_arabic_fonts():
-        try:
-            face = load_face(family, bold=bold)
-        except FontError:
-            continue
-        if face.covers_arabic:
-            return face
-    raise FontError(
-        "no Arabic font found on this machine. Install one (for example "
-        "fonts-noto-core on Debian/Ubuntu) or pass --font-file path/to/font.ttf"
-    )
+    faces = _faces_for(DEFAULT_FAMILIES, bold)
+    if faces:
+        return faces
+    faces = _faces_for(COVERING_FAMILIES, bold)
+    if faces:
+        return faces
+    return _faces_for(list_arabic_fonts(), bold)
+
+
+def load_default_face(bold: bool = True, text: str = "") -> Face:
+    """The font to set this text in: the one that borrows the fewest glyphs.
+
+    Every candidate face is scored on how many of the file's own characters it
+    has no glyph for, and the lowest score wins. Ties go to the earlier family
+    in :data:`DEFAULT_FAMILIES`, so a face drawn for Arabic wins over another
+    face that misses exactly as much.
+
+    Scoring the file is what stops one line from deciding the font for all of
+    them. 0.1.6 asked whether a face covered *every* character, so a single
+    emoji sent the whole file to the next family down - and if that was Noto
+    Sans Arabic, which has no Latin, every Latin run in the file was then a
+    borrowed glyph at roughly twice the caption size, including URLs. One
+    emoji now costs one borrowed glyph on the one line that carries it, and
+    :func:`satar.cli` names the cue it lands on.
+
+    With no text the first candidate is returned: there is nothing to score
+    yet, and the order already says which face is wanted.
+    """
+    faces = candidate_faces(bold)
+    if not faces:
+        raise FontError(
+            "no Arabic font found on this machine. Install one (for example "
+            "fonts-noto-core on Debian/Ubuntu) or pass --font-file path/to/font.ttf"
+        )
+    if not text:
+        return faces[0]
+
+    def score(item):
+        index, face = item
+        return (len(face.missing(text)), index)
+
+    return min(enumerate(faces), key=score)[1]
 
 
 def list_arabic_fonts() -> List[str]:

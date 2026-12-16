@@ -15,6 +15,7 @@ from .presets import Preset, PRESETS, preset_for_size, get_preset
 from .ass import AssDocument, Style, ass_time, escape_text
 from .subtitles import (
     Cue,
+    SubtitleError,
     build_events,
     parse_srt,
     parse_subtitles,
@@ -45,6 +46,7 @@ __all__ = [
     "ass_time",
     "escape_text",
     "Cue",
+    "SubtitleError",
     "parse_subtitles",
     "parse_srt",
     "parse_vtt",

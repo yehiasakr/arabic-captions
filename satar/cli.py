@@ -10,7 +10,7 @@ import unicodedata
 from typing import Optional, Sequence, Tuple
 
 from . import __version__
-from .ass import ALIGN, AssDocument, Style, colour
+from .ass import ALIGN, AssDocument, Style, ass_time, colour
 from .breaks import has_rtl, is_rtl, wrap_report
 from .burn import FfmpegError, burn as burn_video, probe_size
 from .fonts import DEFAULT_FAMILIES, FontError, list_arabic_fonts, load_face, load_default_face
@@ -272,37 +272,81 @@ def _read(path: str) -> str:
         return handle.read()
 
 
-def _report_font(measurer: Measurer, text: str, as_json: bool) -> None:
+#: Most per-cue glyph warnings to print before summarising the rest.
+_MAX_CUE_WARNINGS = 20
+
+
+def _cue_units(cues: Sequence) -> list:
+    """``(label, text, meta)`` for every cue, for per-cue font reporting."""
+    return [
+        (
+            "cue %d at %s" % (index, ass_time(cue.start)),
+            cue.text,
+            {"cue": index, "start": ass_time(cue.start)},
+        )
+        for index, cue in enumerate(cues, 1)
+    ]
+
+
+def _report_font(measurer: Measurer, units) -> list:
+    """Say which captions will be drawn in a borrowed glyph, cue by cue.
+
+    A caption font with no Latin (Noto Sans Arabic is the usual one) makes
+    libass borrow a glyph from another face and size that face by its own
+    metrics, so the run comes out at a different size from the rest of the
+    line. The warning used to be one line for the whole file, which cannot say
+    which caption it lands on; on a 320-cue file it named no cue at all. Each
+    cue now gets its own line, and the same list goes into ``--json``.
+    """
     if measurer.backend != "pil":
         _warn(
             "measuring with estimated widths (Pillow with Raqm not available); "
             "line breaks may be up to ~15% off"
         )
-    # Only letters and digits are worth a warning. A substituted comma or
-    # percent sign is pinned to the right size and is hard to tell apart at
-    # caption size; a substituted Latin word is not.
-    substituted = [
-        ch
-        for ch in measurer.face.missing(text)
-        if unicodedata.category(ch)[0] in ("L", "N")
-    ]
-    if substituted:
-        _warn(
-            "%s has no glyph for %d character(s) in this text: %s - they will be "
-            "drawn from another font. A caption font that covers both scripts "
-            "avoids this; try --font Cairo, Almarai or IBM Plex Sans Arabic"
-            % (
-                measurer.face.family,
-                len(substituted),
-                " ".join(repr(ch) for ch in substituted[:12]),
+    borrowed = []
+    for label, text, meta in units:
+        # Letters, digits and anything outside ASCII are worth a warning: a
+        # borrowed Latin word, or an emoji, is a different size and a different
+        # shape. A borrowed ASCII comma or percent sign is neither, and warning
+        # about one on every cue would train people to ignore the warning.
+        substituted = [
+            ch
+            for ch in measurer.face.missing(text)
+            if unicodedata.category(ch)[0] in ("L", "N") or not ch.isascii()
+        ]
+        if substituted:
+            entry = {"characters": substituted}
+            entry.update(meta or {})
+            borrowed.append(entry)
+            if len(borrowed) <= _MAX_CUE_WARNINGS:
+                _warn(
+                    "%s borrows %d character(s) from another font: %s"
+                    % (
+                        label,
+                        len(substituted),
+                        " ".join(repr(ch) for ch in substituted[:12]),
+                    )
+                )
+        uncovered = measurer.missing_glyphs(text)
+        if uncovered:
+            _warn(
+                "%s: no installed font covers %s; ffmpeg will draw empty boxes for them"
+                % (label, " ".join(repr(ch) for ch in uncovered[:12]))
             )
-        )
-    uncovered = measurer.missing_glyphs(text)
-    if uncovered:
+    if len(borrowed) > _MAX_CUE_WARNINGS:
         _warn(
-            "no installed font covers %s; ffmpeg will draw empty boxes for them"
-            % " ".join(repr(ch) for ch in uncovered[:12])
+            "%d more cue(s) borrow glyphs; the first %d are listed above"
+            % (len(borrowed) - _MAX_CUE_WARNINGS, _MAX_CUE_WARNINGS)
         )
+    if borrowed:
+        _warn(
+            "%s has no glyph for those characters, so they are drawn from "
+            "another face at a size satar does not control: %d of %d cue(s) "
+            "carry at least one. A face that covers both scripts avoids it; "
+            "--font takes a family name, or run: satar fonts"
+            % (measurer.face.family, len(borrowed), len(units))
+        )
+    return borrowed
 
 
 # --------------------------------------------------------------------------
@@ -324,8 +368,7 @@ def _cmd_break(args: argparse.Namespace) -> int:
     preset = _layout(args)
     measurer = _measurer(args, preset, text)
     result = wrap_report(text, measurer, preset.max_text_width)
-    _report_font(measurer, text, args.json)
-    
+    borrowed = _report_font(measurer, [("this text", text, None)])
 
     if args.json:
         payload = {
@@ -339,6 +382,7 @@ def _cmd_break(args: argparse.Namespace) -> int:
                 for line, width in zip(result.lines, result.widths)
             ],
             "notes": result.notes,
+            "borrowed": borrowed,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
@@ -357,6 +401,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
         return 2
 
     content = _read(args.input)
+    if not content.strip():
+        _warn("%s is empty: there is no text to caption" % args.input)
+        return 2
     preset = _layout(args)
     measurer = _measurer(args, preset, content)
     suffix = os.path.splitext(args.input)[1].lower()
@@ -381,9 +428,8 @@ def _cmd_build(args: argparse.Namespace) -> int:
         _warn("no cues found in %s" % args.input)
         return 2
 
-    _report_font(measurer, " ".join(cue.text for cue in cues), args.json)
+    borrowed = _report_font(measurer, _cue_units(cues))
     events = build_events(cues, measurer, preset.max_text_width, preset.max_lines)
-    
 
     document = AssDocument(
         width=preset.width,
@@ -405,6 +451,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
                     "preset": preset.name,
                     "frame": [preset.width, preset.height],
                     "font": measurer.face.family,
+                    "borrowed": borrowed,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -439,6 +486,7 @@ def _cmd_burn(args: argparse.Namespace) -> int:
         if os.path.exists(path):
             source_text = _read(path)
     measurer = _measurer(args, preset, source_text)
+    borrowed = []
 
     if args.ass:
         ass_path = args.ass
@@ -452,6 +500,9 @@ def _cmd_burn(args: argparse.Namespace) -> int:
             _warn("no such file: %s" % source)
             return 2
         content = _read(source)
+        if not content.strip():
+            _warn("%s is empty: there is no text to caption" % source)
+            return 2
         if args.text:
             cues = text_to_cues(
                 content,
@@ -465,9 +516,8 @@ def _cmd_burn(args: argparse.Namespace) -> int:
         if not cues:
             _warn("no captions found in %s" % source)
             return 2
-        _report_font(measurer, " ".join(cue.text for cue in cues), args.json)
+        borrowed = _report_font(measurer, _cue_units(cues))
         events = build_events(cues, measurer, preset.max_text_width, preset.max_lines)
-        
 
         ass_path = args.ass_out or os.path.splitext(args.output)[0] + ".ass"
         document = AssDocument(
@@ -505,6 +555,7 @@ def _cmd_burn(args: argparse.Namespace) -> int:
                     "source_frame": [width, height],
                     "command": result.command,
                     "dry_run": args.dry_run,
+                    "borrowed": borrowed,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -562,6 +613,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (ValueError, KeyError) as exc:
         _warn(str(exc))
         return 2
+    except KeyboardInterrupt:
+        _warn("interrupted")
+        return 130
     except BrokenPipeError:  # pragma: no cover
         return 0
     return 0
