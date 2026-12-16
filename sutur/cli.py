@@ -27,7 +27,13 @@ from .transcribe import (
     write_srt,
 )
 from .docx import write_docx
-from .translate import TranslateError, ensure_pair, translate_cues
+from .translate import (
+    TermGlossary,
+    TranslateError,
+    ensure_pair,
+    load_terms,
+    translate_cues,
+)
 from .widths import Measurer, MeasurerChooser, have_exact_backend
 
 __all__ = ["main", "build_parser"]
@@ -217,6 +223,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="also write a Word file with the original and the translation side by side",
     )
     translator.add_argument("--title", default="", help="heading for the Word file")
+    translator.add_argument(
+        "--terms",
+        default=None,
+        help="a file of 'source = target' pairs, applied to every cue "
+        "(names, places, phrases that must not be guessed at)",
+    )
     translator.add_argument(
         "--no-download",
         action="store_true",
@@ -901,6 +913,14 @@ def _cmd_translate(args: argparse.Namespace) -> int:
         return 2
     preset = _layout(args)
 
+    glossary = None
+    if args.terms:
+        if not os.path.exists(args.terms):
+            _warn("no such terms file: %s" % args.terms)
+            return 2
+        glossary = TermGlossary(load_terms(args.terms))
+        _warn("%d term(s) from %s" % (len(glossary.terms), args.terms))
+
     ensure_pair(args.source, args.target, allow_download=not args.no_download, on_progress=_warn)
     chooser = _chooser(args, preset)
     translated, translated_texts, splits = translate_cues(
@@ -910,6 +930,7 @@ def _cmd_translate(args: argparse.Namespace) -> int:
         chooser.measurer_for,
         preset.max_text_width,
         preset.max_lines,
+        glossary=glossary,
     )
     write_srt(translated, args.output)
 
@@ -946,6 +967,7 @@ def _cmd_translate(args: argparse.Namespace) -> int:
                     "target": args.target,
                     "cues": len(translated),
                     "split": splits,
+                    "terms": len(glossary.terms) if glossary else 0,
                     "frame": [preset.width, preset.height],
                 },
                 ensure_ascii=False,
