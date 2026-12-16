@@ -23,12 +23,18 @@ claiming a word break it cannot make.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 from .widths import Measurer
-from .scripts import caption_script, needs_dictionary, script_of
+from .scripts import (
+    caption_script,
+    is_rtl_script,
+    needs_dictionary,
+    script_of,
+)
 
 __all__ = [
     "text_direction",
@@ -53,41 +59,73 @@ NO_LINE_START = set(
     "،؛؟!:.,;٪%»)]}…”’۔"
     "。、，．！？：；）〕〗〙〛」』】〉》…‥ー々〻"
 )
-#: Characters that must never end a line.
-NO_LINE_END = set("«([{“‘（「『【〔〖〘〚〈《")
+#: Characters that must never end a line. The Spanish openers are here so a
+#: break can never come between \u00bf or \u00a1 and the word they open, even when
+#: the writer left a space after them.
+NO_LINE_END = set("«([{“‘（「『【〔〖〘〚〈《¿¡")
 
 #: Tokens that belong to the number before them ("12.5 %").
 _ATTACHED = {"%", "٪", "‰"}
 
-_SPACES = {"\u00a0": " ", "\u2007": " ", "\u202f": " ", "\u2009": " ", "\t": " "}
+#: Spaces that are only there for width: a figure space, a thin space, a tab.
+#: The no-break spaces are deliberately not here. French puts a narrow no-break
+#: space (U+202F) before ! ? : ; and inside guillemets, and collapsing that to a
+#: plain space would let a line break where the writer forbade it.
+_SPACES = {"\u2007": " ", "\u2009": " ", "\t": " "}
+
+#: Runs of plain spaces inside a line, which a caption always collapses.
+_PLAIN_RUN = re.compile(r" +")
 
 
 def normalize(text: str) -> str:
-    """Collapse whitespace the way a caption needs it: single spaces, no runs."""
+    """Collapse whitespace the way a caption needs it: single spaces, no runs.
+
+    Only plain spaces collapse. A no-break space (U+00A0) or a narrow no-break
+    space (U+202F) stays in the line and stays inside its token, so nothing is
+    ever broken across it.
+    """
     for source, target in _SPACES.items():
         text = text.replace(source, target)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("\u2028", "\n").replace("\u2029", "\n")
-    lines = [" ".join(part.split(" ")) for part in text.split("\n")]
-    lines = [" ".join(part.split()) for part in lines]
+    lines = [_PLAIN_RUN.sub(" ", part).strip(" ") for part in text.split("\n")]
     return "\n".join(lines).strip()
 
 
-def tokenize(text: str) -> List[str]:
+def glues_latin_phrases(text: str) -> bool:
+    """True when the words of a Latin run in this text must stay together.
+
+    A Latin name inside an Arabic or Hebrew caption is one thing: "BNP
+    Paribas" is a name, and breaking between its two words is wrong. In a
+    caption that is itself Latin - English, French, German, Spanish - or
+    Cyrillic or Greek, the Latin words are the caption, and gluing them would
+    make the whole sentence one unbreakable token that the oversized path then
+    cuts in half. 0.1.7 and 2.0.0 glued unconditionally, which is why a German
+    compound caption came out as "Die Geschwindigkeitsbegr" / "enzung".
+    """
+    return is_rtl_script(caption_script(text))
+
+
+def tokenize(text: str, glue_latin: Optional[bool] = None) -> List[str]:
     """Split one line into unbreakable tokens.
 
     Punctuation that cannot start a line is glued to the token before it, and
     a token that ends with an opening mark is glued to the one after, so the
     breaker never has to make an illegal choice.
+
+    ``glue_latin`` decides whether consecutive Latin words become one token.
+    ``None`` asks :func:`glues_latin_phrases`, which keeps them together only
+    inside a right-to-left caption, where they are an embedded foreign name.
     """
+    if glue_latin is None:
+        glue_latin = glues_latin_phrases(text)
     raw = [token for token in normalize(text).split(" ") if token]
     tokens: List[str] = []
     for token in raw:
         glue = False
         if tokens:
-            if _is_latin(tokens[-1][-1]) and _is_latin(token[0]):
-                # a Latin phrase is one thing: "BNP Paribas" does not break
-                # between its words the way Arabic words do
+            if glue_latin and _is_latin(tokens[-1][-1]) and _is_latin(token[0]):
+                # a Latin name is one thing inside an Arabic or Hebrew caption
                 glue = True
             elif token[0] in NO_LINE_START:
                 glue = True
@@ -262,23 +300,78 @@ def break_unspaced(text: str, measurer: Measurer, max_width: float) -> List[str]
     return lines or [text]
 
 
+#: Characters a break may follow inside one unbreakable token. A URL is the
+#: case that matters: https://example.com/reports/2026 is far easier to read
+#: broken after a slash than broken after "https:/".
+_NATURAL_BREAKS = frozenset("/-._=&?#%,;:")
+
+
+def _natural_cut(chunk: str) -> int:
+    """Where to cut ``chunk`` so the break lands after a natural point.
+
+    Returns an index into ``chunk``, or 0 when there is no natural point in
+    its second half: cutting a token in half at a slash helps, cutting it
+    three characters in does not.
+    """
+    floor = len(chunk) // 2
+    for index in range(len(chunk) - 1, floor - 1, -1):
+        if chunk[index] in _NATURAL_BREAKS:
+            return index + 1
+    return 0
+
+
+def _rebalance(chunks: List[str]) -> List[str]:
+    """Make sure no piece is a single character.
+
+    A word just over one frame wide used to come out as a full line and one
+    stray letter. When a piece is one character, one character moves down from
+    the piece before it, which always still fits because that piece was
+    already inside the frame.
+    """
+    pieces = list(chunks)
+    for index in range(len(pieces)):
+        if len(pieces[index]) >= 2:
+            continue
+        if index == 0:
+            if len(pieces) > 1:
+                pieces[1] = pieces[0] + pieces[1]
+                pieces[0] = ""
+            continue
+        if len(pieces[index - 1]) < 2:
+            continue
+        moved = pieces[index - 1][-1]
+        pieces[index - 1] = pieces[index - 1][:-1]
+        pieces[index] = moved + pieces[index]
+    return [piece for piece in pieces if piece]
+
+
 def break_oversized(token: str, measurer: Measurer, max_width: float) -> List[str]:
     """Split a single token that is wider than the frame, at character level.
 
-    Only reached when one word cannot fit. The join between the pieces will
-    look wrong in Arabic; that is reported to the caller rather than hidden.
+    Only reached when one word cannot fit. The break goes after a slash, a
+    hyphen, a dot or an ampersand when there is one in the second half of the
+    piece, so a long URL breaks where a reader expects; otherwise it goes at
+    the last character that fits. No piece is left a single character long.
+    The join between the pieces is still wrong for the word, and that is
+    reported to the caller rather than hidden.
     """
     chunks: List[str] = []
     current = ""
     for char in token:
         candidate = current + char
         if current and not _is_combining(char) and measurer.width(candidate) > max_width:
-            chunks.append(current)
-            current = char
+            cut = _natural_cut(current)
+            if cut:
+                chunks.append(current[:cut])
+                current = current[cut:] + char
+            else:
+                chunks.append(current)
+                current = char
         else:
             current = candidate
     if current:
         chunks.append(current)
+    chunks = _rebalance(chunks)
     return chunks or [token]
 
 
@@ -363,7 +456,7 @@ def wrap_report(
                 all_lines.append(line)
                 all_widths.append(measurer.width(line))
             continue
-        tokens = tokenize(paragraph)
+        tokens = tokenize(paragraph, glue_latin=glues_latin_phrases(paragraph))
         if not tokens:
             continue
 
