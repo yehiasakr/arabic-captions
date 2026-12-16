@@ -11,7 +11,7 @@ import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from satar.ass import AssDocument, Style
+from sutur.ass import AssDocument, Style
 
 WIDTH = 1080
 CHARS_PER_LINE = 40

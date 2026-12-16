@@ -20,9 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from satar.ass import AssDocument, Style  # noqa: E402
-from satar.fonts import FontError, load_face  # noqa: E402
-from satar.widths import Measurer  # noqa: E402
+from sutur.ass import AssDocument, Style  # noqa: E402
+from sutur.fonts import FontError, load_face  # noqa: E402
+from sutur.widths import Measurer  # noqa: E402
 
 FONTS = (
     "Noto Sans Arabic",
@@ -92,7 +92,7 @@ def main() -> int:
         for text in texts:
             measured, drawn, value = ratio(family, text, args.em)
             if face.missing(text):
-                # the substituted run's width belongs to libass, not to satar
+                # the substituted run's width belongs to libass, not to sutur
                 print(
                     "   sub measured=%7.1f drawn=%5d ratio=%.4f  %s"
                     % (measured, drawn, value, text[:46])

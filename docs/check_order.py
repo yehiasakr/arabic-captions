@@ -3,7 +3,7 @@
     python3 docs/check_order.py --text "فقد الاقتصاد المصري 12.5%"
     python3 docs/check_order.py --text "ألف BNP باء" --font "Noto Sans Arabic"
 
-Renders the line the way satar burns it, renders each word on its own, and
+Renders the line the way sutur burns it, renders each word on its own, and
 finds each word's ink inside the line by matching ink columns. If the words
 land right to left, the line reads the way Arabic is read. If they land left
 to right, the line is mirrored, and the number at the end says so.
@@ -22,10 +22,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from satar.ass import AssDocument, Style  # noqa: E402
-from satar.burn import escape_filter_path  # noqa: E402
-from satar.fonts import FontError, load_default_face, load_face  # noqa: E402
-from satar.widths import Measurer  # noqa: E402
+from sutur.ass import AssDocument, Style  # noqa: E402
+from sutur.burn import escape_filter_path  # noqa: E402
+from sutur.fonts import FontError, load_default_face, load_face  # noqa: E402
+from sutur.widths import Measurer  # noqa: E402
 
 
 def render(text, em_px, family, align, width=2600, height=240):
