@@ -20,12 +20,19 @@ CANDIDATES = (
 
 
 def system_face():
-    """A real font file, or None when this machine has none of the candidates."""
+    """A real font that can set Arabic, or None when this machine has none.
+
+    Coverage is checked, not assumed. A machine whose only candidate is a
+    Latin font would otherwise run the calibration tests against .notdef
+    boxes and produce a number that means nothing.
+    """
     for family in CANDIDATES:
         try:
-            return load_face(family, bold=True)
+            face = load_face(family, bold=True)
         except FontError:
             continue
+        if face.covers_arabic:
+            return face
     return None
 
 
