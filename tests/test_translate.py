@@ -82,7 +82,7 @@ class TranslateCueTests(unittest.TestCase):
 
 class MissingEngineTests(unittest.TestCase):
     def test_the_error_names_the_install_command(self):
-        with mock.patch.dict("sys.modules", {"argostranslate": None}):
+        with mock.patch.dict("sys.modules", {"ctranslate2": None}):
             self.assertFalse(tr.have_engine())
             with self.assertRaises(tr.TranslateError) as caught:
                 tr.ensure_pair("ar", "en")
@@ -91,10 +91,10 @@ class MissingEngineTests(unittest.TestCase):
 
     def test_no_download_refuses_instead_of_fetching(self):
         with mock.patch.object(tr, "have_engine", return_value=True):
-            with mock.patch.object(tr, "_engine", return_value=(mock.Mock(get_installed_packages=lambda: []), mock.Mock())):
+            with mock.patch("sutur.ct2.installed_pairs", return_value=set()):
                 with self.assertRaises(tr.TranslateError) as caught:
                     tr.ensure_pair("ar", "en", allow_download=False)
-        self.assertIn("no translation path", str(caught.exception))
+        self.assertIn("no ar to en package is installed", str(caught.exception))
 
 
 class CliTests(unittest.TestCase):
@@ -181,12 +181,10 @@ class GlossaryTests(unittest.TestCase):
         self.assertEqual(glossary.unmask("revenues of قناة السويس"), "revenues of Suez Canal")
 
     def test_the_glossary_round_trip_through_a_stubbed_engine(self):
-        fake_translate = mock.Mock()
-        fake_translate.translate.side_effect = lambda text, source, target: text.replace(
-            "SUTURTERM0X", "suturterm0x"
-        )
-        packages = mock.Mock()
-        with mock.patch.object(tr, "_engine", return_value=(packages, fake_translate)):
+        with mock.patch("sutur.ct2.translate_text") as engine:
+            engine.side_effect = lambda text, source, target: text.replace(
+                "SUTURTERM0X", "suturterm0x"
+            )
             out = tr.translate_text(
                 "عائدات قناة السويس",
                 "ar",
@@ -197,10 +195,7 @@ class GlossaryTests(unittest.TestCase):
 
     def test_the_timing_still_does_not_move_with_a_glossary(self):
         glossary = tr.TermGlossary([("قناة السويس", "Suez Canal")])
-        fake_translate = mock.Mock()
-        fake_translate.translate.side_effect = lambda text, source, target: "Suez Canal"
-        packages = mock.Mock()
-        with mock.patch.object(tr, "_engine", return_value=(packages, fake_translate)):
+        with mock.patch("sutur.ct2.translate_text", return_value="Suez Canal"):
             cues, _texts, _splits = tr.translate_cues(
                 [ARABIC, SHORT], "ar", "en", measurer_for, 300, 2, glossary=glossary
             )

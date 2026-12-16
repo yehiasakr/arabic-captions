@@ -306,5 +306,76 @@ class CliTests(unittest.TestCase):
         self.assertTrue(all(cue.end > cue.start for cue in cues))
 
 
+class FallbackTests(unittest.TestCase):
+    """A real recording must not leave someone with an empty subtitle file."""
+
+    def setUp(self):
+        self._folder = tempfile.TemporaryDirectory()
+        self.clip = _temp_clip(self._folder.name)
+
+    def tearDown(self):
+        self._folder.cleanup()
+
+    def _segment(self):
+        return FakeSegment("نص", 0.0, 1.0, [FakeWord("نص", 0.0, 1.0)])
+
+    def test_an_empty_result_on_loud_audio_falls_back_to_the_larger_model(self):
+        asked = []
+
+        def load(model):
+            asked.append(model)
+            if model == asr.DEFAULT_MODEL:
+                return FakeEngine([])
+            return FakeEngine([self._segment()])
+
+        messages = []
+        with mock.patch.object(asr, "_load_engine", side_effect=load), \
+             mock.patch.object(asr, "_has_audio_signal", return_value=True):
+            transcript = asr.transcribe(self.clip, on_progress=messages.append)
+        self.assertEqual(asked, [asr.DEFAULT_MODEL, asr.FALLBACK_MODEL])
+        self.assertEqual(transcript.model, asr.FALLBACK_MODEL)
+        self.assertEqual(len(transcript.segments), 1)
+        self.assertTrue(any("no speech" in message for message in messages))
+        self.assertTrue(any("484 MB" in message for message in messages))
+
+    def test_a_real_result_does_not_fall_back(self):
+        asked = []
+
+        def load(model):
+            asked.append(model)
+            return FakeEngine([self._segment()])
+
+        with mock.patch.object(asr, "_load_engine", side_effect=load), \
+             mock.patch.object(asr, "_has_audio_signal", return_value=True):
+            transcript = asr.transcribe(self.clip)
+        self.assertEqual(asked, [asr.DEFAULT_MODEL])
+        self.assertEqual(transcript.model, asr.DEFAULT_MODEL)
+
+    def test_a_silent_file_does_not_fall_back(self):
+        asked = []
+
+        def load(model):
+            asked.append(model)
+            return FakeEngine([])
+
+        with mock.patch.object(asr, "_load_engine", side_effect=load), \
+             mock.patch.object(asr, "_has_audio_signal", return_value=False):
+            transcript = asr.transcribe(self.clip)
+        self.assertEqual(asked, [asr.DEFAULT_MODEL])
+        self.assertEqual(transcript.segments, [])
+
+    def test_the_fallback_can_be_turned_off(self):
+        asked = []
+
+        def load(model):
+            asked.append(model)
+            return FakeEngine([])
+
+        with mock.patch.object(asr, "_load_engine", side_effect=load), \
+             mock.patch.object(asr, "_has_audio_signal", return_value=True):
+            asr.transcribe(self.clip, allow_fallback=False)
+        self.assertEqual(asked, [asr.DEFAULT_MODEL])
+
+
 if __name__ == "__main__":
     unittest.main()
