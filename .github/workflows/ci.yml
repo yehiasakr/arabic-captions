@@ -44,6 +44,9 @@ jobs:
       - name: show the ffmpeg build
         run: ffmpeg -hide_banner -version | head -3
 
+      - name: measured widths match what libass draws
+        run: python docs/check_calibration.py
+
       - name: run the tests
         run: python -m unittest discover -s tests -t . -v
 
