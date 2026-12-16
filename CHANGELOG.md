@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.7 - 2026-12-16
+
+Four ways the library was quietly wrong, and what each one does now.
+
+**A cue that could not be read was dropped in silence.** `parse_srt` and
+`parse_vtt` caught the timestamp parser's error and skipped the block, so
+`00:00:xx,000 --> 00:00:02,000` removed that caption from the video and the
+command still exited 0. An out-of-range field was worse: `99:99:99,999` was
+accepted and written to the ASS file as `100:40:40.00`. Both parsers now stop
+with a `SubtitleError` (a `ValueError`, so the CLI's exit 2 is unchanged) that
+names the cue index and the offending line, minutes and seconds past 59 are
+rejected, a cue whose end comes before its start is rejected, and a block with
+text but no timestamp line is reported instead of skipped. A stray cue number
+with nothing under it still passes.
+
+**One character decided the font for the whole file.** The default face was
+the first one that covered *every* character, so a single emoji line knocked
+IBM Plex Sans Arabic out of a 320-cue file and handed it to Noto Sans Arabic,
+which has no Latin; every Latin run, URLs included, was then a borrowed glyph
+drawn at roughly twice the caption size. The choice now scores each candidate
+face on how many of the file's characters it cannot draw and takes the lowest
+score, with ties going to the earlier Arabic-designed family. The general
+faces that carry Arabic stay behind the Arabic-designed ones, which is the
+order 0.1.5 settled on. Borrowed glyphs are now reported per cue - "cue 17 at
+0:01:00.00 borrows 1 character(s)" - instead of one warning for the file that
+could not say which caption was affected, and `--json` carries the same list.
+
+**An interrupted burn left a truncated video with the finished name.** ffmpeg
+wrote straight to the destination, so a Ctrl-C at 40% left a file that plays
+as far as it got and looks like a complete export missing its tail. The encode
+now goes to a temporary file beside the destination and is renamed into place
+only on success; a failed or interrupted burn removes the temporary and leaves
+whatever was at the destination untouched.
+
+**An empty script gave the wrong error.** A whitespace-only `.txt` exited 2
+with "plain text needs --duration SECONDS", which is about timing, not about
+there being no text. Empty input now says the file is empty, on `build` and on
+`burn --text`.
+
+Nothing else moved: the CLI flags, the wrapping, the direction handling and the
+ASS writer are as they were in 0.1.6. Transcription, multi-script support and
+the rename are still scheduled for 2.0.0.
+
 ## 0.1.6 - 2026-12-16
 
 The test that checks a Latin name is not split asked for Pillow's exact
