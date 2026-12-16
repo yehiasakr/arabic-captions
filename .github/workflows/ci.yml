@@ -21,14 +21,17 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: install ffmpeg and Arabic fonts
+      - name: install ffmpeg and fonts
         run: |
           sudo apt-get update
+          # fonts-noto-core brings the Arabic, Hebrew and Devanagari faces,
+          # fonts-droid-fallback the Han and kana ones, fonts-dejavu-core the
+          # Latin, Cyrillic and Greek ones.
           sudo apt-get install -y --no-install-recommends \
-            ffmpeg fontconfig fonts-noto-core fonts-dejavu-core
+            ffmpeg fontconfig fonts-noto-core fonts-dejavu-core fonts-droid-fallback
           fc-cache -f
 
-      - name: install satar
+      - name: install sutur
         run: |
           python -m pip install --upgrade pip
           pip install -e .
@@ -37,9 +40,18 @@ jobs:
         run: |
           # The calibration tests are only meaningful with a font that can
           # actually set Arabic, so prove one resolves before running them.
-          python -c "from satar.fonts import load_default_face; f = load_default_face(); assert f.covers_arabic, f.path; print('caption font:', f.family, f.path, 'scale', round(f.scale, 4))"
+          python -c "from sutur.fonts import load_default_face; f = load_default_face(); assert f.covers_arabic, f.path; print('caption font:', f.family, f.path, 'scale', round(f.scale, 4))"
           fc-match -f '%{file}\n' 'Noto Sans Arabic:bold' | tee /tmp/matched
           grep -q 'NotoSansArabic' /tmp/matched || { echo "Noto Sans Arabic did not resolve"; exit 1; }
+
+      - name: check the fonts the other scripts need
+        run: |
+          # 2.0.0 sets each caption in the face its script asks for. These are
+          # the faces the multi-script tests measure against; a machine without
+          # them skips those tests, so name them here and fail loudly instead.
+          python -c "from sutur.widths import MeasurerChooser; from sutur.scripts import caption_script; \
+          [print(caption_script(t), MeasurerChooser(64).face_for(t).family) for t in \
+          ('نص عربي', 'שלום עולם', 'नमस्ते दुनिया', 'Привет мир', 'Καλημέρα', 'Hello world', '你好世界')]"
 
       - name: show the ffmpeg build
         run: ffmpeg -hide_banner -version | head -3
@@ -58,17 +70,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: install ffmpeg and Arabic fonts
+      - name: install ffmpeg and fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ffmpeg fontconfig fonts-noto-core fonts-dejavu-core
+            ffmpeg fontconfig fonts-noto-core fonts-dejavu-core fonts-droid-fallback
           fc-cache -f
-      - name: install satar without its dependency
+      - name: install sutur without its dependency
         run: |
           python -m pip install --upgrade pip
           pip install -e . --no-deps
       - name: the estimate backend has to stand on its own
         run: |
-          python -c "import satar.widths as w; assert not w.have_exact_backend(), 'Pillow is installed after all'"
+          python -c "import sutur.widths as w; assert not w.have_exact_backend(), 'Pillow is installed after all'"
           python -m unittest discover -s tests -t .
