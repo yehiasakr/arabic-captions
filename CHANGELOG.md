@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.6 - 2026-12-16
+
+The test that checks a Latin name is not split asked for Pillow's exact
+backend, so the CI job that installs without Pillow - the one that proves the
+estimate backend stands on its own - errored instead of testing anything. The
+test now takes whichever backend is installed and asserts the same property on
+both: the rule lives in the tokenizer, so it holds without Pillow too.
+
+Nothing else changed. The direction wrap, the font order and the 0.93 to 1.04
+band are as they were in 0.1.5.
+
+Also: the README now says which font the demo pictures are set in and where to
+get it, so the pictures are not mistaken for what a bare machine produces.
+
 ## 0.1.5 - 2026-12-16
 
 Which font satar sets a caption in. No change to the ordering fix, the tests

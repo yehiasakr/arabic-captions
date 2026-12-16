@@ -39,6 +39,13 @@ The loop above is `docs/demo.mp4`, fifteen seconds at 1080x1920 burned with
 it used is [`docs/demo.ass`](docs/demo.ass), and
 [`docs/make_assets.sh`](docs/make_assets.sh) regenerates all of it.
 
+The pictures and the loop are set in IBM Plex Sans Arabic, which is not
+installed by default. It is free from Google Fonts
+(`fonts.google.com/specimen/IBM+Plex+Sans+Arabic`); install it, or any of
+Cairo, Almarai or Tajawal, and satar picks it up. With none of them, satar
+falls back to Noto Sans Arabic and a borrowed glyph for the `%` is drawn at a
+size libass chooses, which is what the "before" picture shows.
+
 ## Install
 
 Not on PyPI yet. From the repository:
