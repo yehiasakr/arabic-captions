@@ -108,6 +108,11 @@ with the time divided by how much text each one carries, instead of showing
 four lines at once. Inline `<i>` and `{\an8}` markup from the source file is
 dropped rather than printed.
 
+A cue satar cannot read stops the run instead of disappearing: a timestamp it
+cannot parse, a minute or second field past 59, or an end before its start
+exits 2 and names the cue and the line, for SRT and VTT alike. 0.1.6 skipped
+the block and exited 0, which put the loss somewhere nobody looks.
+
 ### 3. Just the lines, in Python
 
 ```python
@@ -237,15 +242,30 @@ so libass borrows those glyphs from another face and sizes that face by its
 own metrics: a `%` inside an Arabic caption comes out bigger than the digits
 beside it. That is the oversized `%` in the "before" picture.
 
-satar picks the font in this order:
+satar picks the font by scoring the whole file, not one line at a time: every
+installed face drawn for Arabic is scored on how many of the file's own
+characters it has no glyph for, and the lowest score wins. Ties go to the
+earlier family, so Cairo, Almarai, IBM Plex Sans Arabic and Tajawal come
+before the Noto Arabic families. A general face that happens to carry Arabic
+(DejaVu, Liberation) is only considered when no Arabic-designed face is
+installed at all: it draws the whole line at one size, but it sets the Arabic
+like an afterthought, and the Arabic is the caption.
 
-1. A font drawn for Arabic that can also draw every character of the line:
-   Cairo, Almarai, IBM Plex Sans Arabic, Tajawal, then the Noto Arabic
-   families. One face, one size, and type made for the script.
-2. Noto Sans Arabic, when nothing drawn for Arabic covers the line. It is used
-   anyway, the borrowed glyph keeps libass's size, and satar warns and names
-   fonts that would cover it.
-3. Anything else that covers the line, DejaVu last.
+Scoring the file is what stops one line from deciding the font for all of
+them. 0.1.6 asked whether a face covered *every* character, so a single emoji
+sent a 320-cue file from IBM Plex Sans Arabic to Noto Sans Arabic, which has no
+Latin - and every Latin run in the file, URLs included, was then a borrowed
+glyph at roughly twice the caption size. One emoji now costs one borrowed
+glyph on the one line that carries it, and the warning names that cue:
+
+```
+satar: cue 17 at 0:01:00.00 borrows 1 character(s) from another font: '😀'
+satar: IBM Plex Sans Arabic has no glyph for those characters, so they are
+drawn from another face at a size satar does not control: 1 of 17 cue(s)
+carry at least one.
+```
+
+`--json` carries the same list under `borrowed`, one entry per cue.
 
 Pinning the borrowed run with `\fn` and `\fs` (`--fallback-size match`) makes
 the size exact, and on the libass builds tested here it also lays the line out
@@ -320,12 +340,12 @@ The pieces are usable on their own: `satar.fonts.load_face`,
   over.
 - Tuned for Arabic. Hebrew would break sensibly but the presets and the
   defaults are sized for Arabic script.
-- A font that covers every character of the line is preferred over
+- A font that covers the most characters of the file is preferred over
   substitution, so the common case is one font and one size. When nothing
-  installed covers the text, the borrowed glyph is drawn at libass's size,
-  which can be larger than the caption, and satar warns and names fonts that
-  would cover it. `--fallback-size match` pins the size instead, at the cost
-  of a split line that some libass builds lay out backwards.
+  installed covers a character, the borrowed glyph is drawn at libass's size,
+  which can be larger than the caption, and satar warns per cue and says how
+  many cues carry one. `--fallback-size match` pins the size instead, at the
+  cost of a split line that some libass builds lay out backwards.
 - A font with no Arabic in it is refused rather than used. libass would
   quietly substitute another font for every letter and draw it at a size
   nothing here can predict, so `satar` stops and says so.
