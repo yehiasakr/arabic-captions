@@ -144,32 +144,64 @@ class Transcript:
         return " ".join(segment.text.strip() for segment in self.segments).strip()
 
 
-def transcribe(
-    path: str,
-    model: str = DEFAULT_MODEL,
-    language: Optional[str] = None,
-    beam_size: int = 1,
-    on_progress=None,
-) -> Transcript:
-    """Transcribe an audio or video file on this machine.
+FALLBACK_MODEL = "small"
 
-    ``language=None`` lets Whisper detect it, which is the default. Passing a
-    language code (``ar``, ``en``, ``fr``) skips the detection step and is
-    faster and steadier on a short clip.
 
-    ffmpeg does the decoding, so any container ffmpeg reads works: mp4, mov,
-    mkv, wav, mp3.
+def _has_audio_signal(path: str) -> bool:
+    """Is there sound in the file at all?
+
+    A model that returns nothing on a silent file is right; one that returns
+    nothing on a loud file has failed. This asks ffmpeg for the mean volume, so
+    the difference can be told without guessing.
     """
-    if not os.path.exists(path):
-        raise TranscribeError("no such file: %s" % path)
-    engine = _load_engine(model)
+    import subprocess
+
+    try:
+        completed = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-i", path, "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return True  # cannot tell, so do not claim the file is silent
+    for line in completed.stderr.splitlines():
+        if "mean_volume:" in line:
+            try:
+                level = float(line.split("mean_volume:")[1].split("dB")[0].strip())
+            except ValueError:
+                return True
+            return level > -50.0
+    return True
+
+
+def _candidate_languages(engine, path) -> List[str]:
+    """The languages worth trying when detection itself is unsure.
+
+    Whisper's own detection comes first; when it is not confident, the next two
+    guesses are tried too, and the attempt that produces the most text wins.
+    This only ever runs on a file that has already produced nothing.
+    """
+    try:
+        from faster_whisper.audio import decode_audio
+
+        audio = decode_audio(path, sampling_rate=16000)
+        detected, probability, ranked = engine.detect_language(audio)
+    except Exception:
+        return []
+    if probability >= 0.5:
+        return [detected]
+    return [code for code, _score in ranked[:3]] or [detected]
+
+
+def _collect(engine, path, language, beam_size, vad_filter, on_progress, word_timestamps=True):
+    """Run one engine over the file and collect its segments."""
     try:
         segments, info = engine.transcribe(
             path,
             language=language or None,
             beam_size=beam_size,
-            word_timestamps=True,
-            vad_filter=True,
+            word_timestamps=word_timestamps,
+            vad_filter=vad_filter,
         )
     except Exception as exc:  # pragma: no cover - depends on the machine
         raise TranscribeError("transcription failed: %s" % exc) from exc
@@ -190,12 +222,75 @@ def transcribe(
         )
         if on_progress is not None:
             on_progress(segment)
+    return collected, info
+
+
+def transcribe(
+    path: str,
+    model: str = DEFAULT_MODEL,
+    language: Optional[str] = None,
+    beam_size: int = 1,
+    on_progress=None,
+    allow_fallback: bool = True,
+) -> Transcript:
+    """Transcribe an audio or video file on this machine.
+
+    ``language=None`` lets Whisper detect it, which is the default. Passing a
+    language code (``ar``, ``en``, ``fr``) skips the detection step and is
+    faster and steadier on a short clip.
+
+    ffmpeg does the decoding, so any container ffmpeg reads works: mp4, mov,
+    mkv, wav, mp3.
+
+    If the default model finds nothing at all in a file that clearly has sound
+    in it, the larger model is downloaded once and the file retried, because a
+    person holding a real recording should not be left with an empty subtitle
+    file and a flag to discover. ``allow_fallback=False`` turns that off.
+    """
+    if not os.path.exists(path):
+        raise TranscribeError("no such file: %s" % path)
+    used = model
+    engine = _load_engine(model)
+    collected, info = _collect(engine, path, language, beam_size, True, on_progress)
+
+    if (
+        not collected
+        and allow_fallback
+        and model == DEFAULT_MODEL
+        and _has_audio_signal(path)
+    ):
+        if on_progress is not None:
+            on_progress(
+                "the %s model found no speech in %s, though the file has sound. "
+                "Downloading the %s model once (about 484 MB) and trying again"
+                % (model, os.path.basename(path), FALLBACK_MODEL)
+            )
+        used = FALLBACK_MODEL
+        engine = _load_engine(FALLBACK_MODEL)
+        # word timestamps are the strictest setting and the one that returns
+        # nothing on hard audio, so the retry does without them
+        candidates = [language] if language else _candidate_languages(engine, path)
+        best: List[Segment] = []
+        best_info = info
+        for candidate in candidates or [None]:
+            collected, info = _collect(
+                engine, path, candidate, beam_size, False, on_progress,
+                word_timestamps=False,
+            )
+            if sum(len(segment.text) for segment in collected) > sum(
+                len(segment.text) for segment in best
+            ):
+                best, best_info = collected, info
+            if best:
+                break
+        collected, info = best, best_info
+
     return Transcript(
         segments=collected,
         language=getattr(info, "language", None),
         language_probability=float(getattr(info, "language_probability", 0.0) or 0.0),
         duration=float(getattr(info, "duration", 0.0) or 0.0),
-        model=model,
+        model=used,
     )
 
 

@@ -38,46 +38,29 @@ class TranslateError(RuntimeError):
 
 
 def have_engine() -> bool:
+    """Are the two libraries the engine needs importable?"""
     try:
-        import argostranslate.translate  # noqa: F401
+        import ctranslate2  # noqa: F401
+        import sentencepiece  # noqa: F401
     except Exception:
         return False
     return True
 
 
-def _engine():
-    try:
-        import argostranslate.package as packages
-        import argostranslate.translate as translate
-    except Exception as exc:  # pragma: no cover - the message is the point
+def _require_engine() -> None:
+    if not have_engine():
         raise TranslateError(
             "translation needs the optional engine, which is not installed: %s\n"
             "It runs on your own machine, with no account and no key, and "
-            "nothing else in sutur needs it. (%s)" % (INSTALL_HINT, exc)
-        ) from None
-    return packages, translate
-
-
-def _installed(packages) -> set:
-    try:
-        return {(p.from_code, p.to_code) for p in packages.get_installed_packages()}
-    except Exception:
-        return set()
+            "nothing else in sutur needs it." % INSTALL_HINT
+        )
 
 
 def installed_pairs() -> set:
-    """The ``(from, to)`` pairs already on this machine."""
-    if not have_engine():
-        return set()
-    packages, _translate = _engine()
-    return _installed(packages)
+    """The ``(from, to)`` language packages already on this machine."""
+    from . import ct2
 
-
-def _legs(source: str, target: str) -> List[Tuple[str, str]]:
-    """The packages needed: the direct pair, or the two legs through English."""
-    if source == target:
-        return []
-    return [(source, target), (source, "en"), ("en", target)]
+    return ct2.installed_pairs()
 
 
 def ensure_pair(
@@ -88,68 +71,17 @@ def ensure_pair(
 ) -> None:
     """Make sure a translation path from ``source`` to ``target`` exists.
 
-    A direct package is used when there is one; otherwise Argos pivots through
-    English, which is how the Arabic to French, Spanish and German paths work.
+    A direct package is used when there is one; otherwise the path goes through
+    English, which is how the Arabic to French, Spanish and German packages are
+    laid out.
     """
-    if source == target:
-        return
-    packages, translate = _engine()
-    have = _installed(packages)
-    if (source, target) in have:
-        return
-    if (source, "en") in have and ("en", target) in have:
-        return
-    if not allow_download:
-        raise TranslateError(
-            "no translation path from %s to %s is installed; run it once with "
-            "the download allowed, or install the Argos packages yourself"
-            % (source, target)
-        )
+    from . import ct2
 
-    if on_progress:
-        on_progress("looking up the Argos language packages (this list downloads once)")
+    _require_engine()
     try:
-        packages.update_package_index()
-        available = packages.get_available_packages()
-    except Exception as exc:
-        raise TranslateError(
-            "could not fetch the Argos package list: %s\n"
-            "The language packages download once and then nothing leaves the "
-            "machine. Check the connection, or install the packages with "
-            "argospm and run this again." % exc
-        ) from None
-
-    wanted: List[Tuple[str, str]] = []
-    if any((p.from_code, p.to_code) == (source, target) for p in available):
-        wanted = [(source, target)]
-    else:
-        wanted = [leg for leg in ((source, "en"), ("en", target)) if leg not in have]
-
-    for from_code, to_code in wanted:
-        match = [p for p in available if p.from_code == from_code and p.to_code == to_code]
-        if not match:
-            raise TranslateError(
-                "Argos has no package for %s to %s, directly or through English"
-                % (source, target)
-            )
-        package = match[0]
-        if on_progress:
-            on_progress(
-                "downloading the %s to %s package once, about %s"
-                % (
-                    from_code,
-                    to_code,
-                    "%.0f MB" % (package.package_size / 1e6)
-                    if getattr(package, "package_size", None)
-                    else "a hundred megabytes",
-                )
-            )
-        try:
-            packages.install_from_path(package.download())
-        except Exception as exc:
-            raise TranslateError(
-                "could not install the %s to %s package: %s" % (from_code, to_code, exc)
-            ) from None
+        ct2.ensure_pair(source, target, allow_download=allow_download, on_progress=on_progress)
+    except ct2.EngineError as exc:
+        raise TranslateError(str(exc)) from None
 
 
 def translate_text(
@@ -164,16 +96,16 @@ def translate_text(
     written in as the target terms afterwards, so a name comes out the way the
     list says rather than the way the engine guessed.
     """
+    from . import ct2
+
     if source == target or not text.strip():
         return text
+    _require_engine()
     masked = glossary.mask(text) if glossary else text
-    _packages, translate = _engine()
     try:
-        out = translate.translate(masked, source, target)
-    except Exception as exc:
-        raise TranslateError(
-            "the engine could not translate %s to %s: %s" % (source, target, exc)
-        ) from None
+        out = ct2.translate_text(masked, source, target)
+    except ct2.EngineError as exc:
+        raise TranslateError(str(exc)) from None
     if glossary:
         out = glossary.unmask(out)
     return out
@@ -192,13 +124,10 @@ def translate_cues(
 
     The timing of the cue as a whole does not move: a translated cue that needs
     more lines than ``max_lines`` becomes consecutive cues whose durations
-    divide the original span in proportion to how much text each one carries,
-    so the first still starts where the original started and the last still
-    ends where the original ended. Nothing is dropped and nothing is squeezed
-    into the original's line breaks.
+    divide the original span in proportion to how much text each one carries.
 
-    Returns the cues for the subtitle file, the translated text of each
-    original cue (unsplit, for the Word file), and how many cues were split.
+    Returns the cues for the subtitle file, the translated text of each original
+    cue (unsplit, for the Word file), and how many cues were split.
     """
     from .breaks import normalize, wrap_report
 
@@ -233,6 +162,7 @@ def translate_cues(
             clock = end
         splits += 1
     return translated, texts, splits
+
 
 def load_terms(path: str) -> List[Tuple[str, str]]:
     """Read ``source = target`` pairs, one per line.

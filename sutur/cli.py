@@ -835,7 +835,12 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
         "transcribing %s with Whisper %s on the CPU (the model downloads once, "
         "about %s)" % (args.video, args.model, MODEL_SIZES.get(args.model, "?"))
     )
-    transcript = transcribe(args.video, model=args.model, language=args.lang)
+    transcript = transcribe(
+        args.video,
+        model=args.model,
+        language=args.lang,
+        on_progress=lambda message: _warn(message) if isinstance(message, str) else None,
+    )
     if not transcript.segments:
         _warn("no speech found in %s" % args.video)
         return 2
