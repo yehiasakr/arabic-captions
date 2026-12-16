@@ -1,0 +1,310 @@
+"""Measure how wide a line of Arabic will actually be on screen.
+
+Two backends:
+
+``pil``
+    Exact. Pillow with Raqm lays the text out with HarfBuzz, so joined Arabic
+    letters, lam-alef ligatures and bidi runs are measured as they are drawn.
+    The font is sized with :attr:`satar.fonts.Face.em_px` so the number
+    matches what libass renders.
+
+``estimate``
+    A table of per-character widths in em units. No dependencies, roughly
+    +/-15% on Arabic. Used only when Pillow or Raqm is missing.
+
+Characters the chosen font has no glyph for are measured with a fallback
+font, because that is what libass does when it draws them. Note the quirk
+that measurement has to copy: libass sizes the caption font by its own
+ascender-to-descender box but draws a fallback face at the raw ``Fontsize``,
+so a ``%`` or a Latin word inside Arabic comes out visibly larger than the
+letters around it. satar measures that honestly and warns when it happens.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from typing import Dict, List, Optional, Tuple
+
+from .fonts import Face, FontError, load_face
+
+__all__ = ["Measurer", "estimate_width", "estimate_em", "have_exact_backend"]
+
+try:  # pragma: no cover - exercised by whichever branch the machine takes
+    from PIL import ImageFont, features as _pil_features
+
+    _HAVE_PIL = True
+    _HAVE_RAQM = bool(_pil_features.check("raqm"))
+except Exception:  # pragma: no cover
+    ImageFont = None  # type: ignore[assignment]
+    _HAVE_PIL = False
+    _HAVE_RAQM = False
+
+#: Families tried, in order, for characters the caption font cannot draw.
+FALLBACK_FAMILIES = (
+    "Noto Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Arial",
+    "Helvetica",
+    "Noto Naskh Arabic",
+)
+
+_DEFAULT_FALLBACK: Dict[bool, Optional[Face]] = {}
+
+
+def have_exact_backend() -> bool:
+    """True when Pillow with Raqm is available, so widths can be exact."""
+    return _HAVE_PIL and _HAVE_RAQM
+
+
+def default_fallback_face(bold: bool = True) -> Optional[Face]:
+    """A general-purpose Latin font, used for glyphs the caption font lacks."""
+    if bold in _DEFAULT_FALLBACK:
+        return _DEFAULT_FALLBACK[bold]
+    found: Optional[Face] = None
+    for family in FALLBACK_FAMILIES:
+        try:
+            face = load_face(family, bold=bold)
+        except FontError:
+            continue
+        if face.codepoints:
+            found = face
+            break
+    _DEFAULT_FALLBACK[bold] = found
+    return found
+
+
+# --------------------------------------------------------------------------
+# the estimate backend
+# --------------------------------------------------------------------------
+
+# Widths in em units. Arabic letters vary a lot (alef is narrow, sad is wide);
+# these are per-letter-class averages for a typical naskh or sans Arabic face.
+_ARABIC_NARROW = set("اأإآلأ")
+_ARABIC_MEDIUM = set("رزودذةؤء")
+_ARABIC_WIDE = set("سشصضقفطظمهك")
+_LATIN_NARROW = set("iljtfrI.,:;!|'")
+_LATIN_WIDE = set("mwMW@%&")
+
+_DIACRITICS = set(
+    "\u0610\u0611\u0612\u0613\u0614\u0615\u061a\u064b\u064c\u064d\u064e\u064f"
+    "\u0650\u0651\u0652\u0653\u0654\u0655\u0656\u0657\u0658\u0659\u065a\u065b"
+    "\u065c\u065d\u065e\u065f\u0670\u06d6\u06d7\u06d8\u06d9\u06da\u06db\u06dc"
+    "\u06df\u06e0\u06e1\u06e2\u06e3\u06e4\u06e7\u06e8\u06ea\u06eb\u06ec\u06ed"
+    "\u200c\u200d\u200e\u200f\u061c"
+)
+
+
+def estimate_em(char: str) -> float:
+    """Rough advance width of one character, in em units."""
+    if char in _DIACRITICS:
+        return 0.0
+    if char == " ":
+        return 0.26
+    if char == "\u00a0":
+        return 0.26
+    if char == "\u0640":  # tatweel
+        return 0.55
+    if char in _ARABIC_NARROW:
+        return 0.31
+    if char in _ARABIC_MEDIUM:
+        return 0.42
+    if char in _ARABIC_WIDE:
+        return 0.54
+    if "\u0600" <= char <= "\u06ff" or "\u0750" <= char <= "\u077f":
+        return 0.47  # Arabic letter not in the tables above
+    if "\u0660" <= char <= "\u0669" or "\u06f0" <= char <= "\u06f9":
+        return 0.50  # Arabic-Indic digits
+    if char.isdigit():
+        return 0.55
+    if char in _LATIN_NARROW:
+        return 0.28
+    if char in _LATIN_WIDE:
+        return 0.80
+    if char.isascii() and char.isalpha():
+        return 0.58 if char.isupper() else 0.50
+    if char in "،؛؟":
+        return 0.32
+    if char in "«»\"'”’":
+        return 0.35
+    if char in "—…":
+        return 1.00
+    if char in "–":
+        return 0.50
+    if char in "،,.;:!?-()[]{}":
+        return 0.30
+    if unicodedata.combining(char):
+        return 0.0
+    if unicodedata.east_asian_width(char) in ("W", "F"):
+        return 1.0
+    return 0.50
+
+
+def estimate_width(text: str, em_px: float) -> float:
+    """Estimated width of ``text`` in pixels for a given em size."""
+    return sum(estimate_em(ch) for ch in text) * em_px
+
+
+# --------------------------------------------------------------------------
+# the measurer
+# --------------------------------------------------------------------------
+
+
+class Measurer:
+    """Turns strings into pixel widths for one font at one size.
+
+    ``em_px`` is the size the text is *drawn* at: the height of the font's em
+    square in pixels. The ASS ``Fontsize`` that produces it is
+    :attr:`ass_font_size`, which differs per font because libass scales each
+    face by its own ascender-to-descender box.
+    """
+
+    def __init__(
+        self,
+        face: Face,
+        em_px: float = 62,
+        fallback: Optional[Face] = None,
+        backend: str = "auto",
+        bold: bool = True,
+        fallback_matched: bool = True,
+    ) -> None:
+        self.face = face
+        self.em_px = float(em_px)
+        self.bold = bold
+        self.fallback_matched = fallback_matched
+        self._fallback = fallback
+        if backend == "auto":
+            backend = "pil" if have_exact_backend() else "estimate"
+        if backend not in ("pil", "estimate"):
+            raise ValueError("backend must be 'auto', 'pil' or 'estimate'")
+        if backend == "pil" and not have_exact_backend():
+            raise ValueError(
+                "the exact backend needs Pillow built with Raqm; "
+                "use backend='estimate' or install a Pillow wheel"
+            )
+        self.backend = backend
+        self._fonts: Dict[Tuple[str, float], object] = {}
+
+    # -- construction helpers -------------------------------------------------
+
+    @classmethod
+    def from_family(
+        cls,
+        family: str = "Noto Sans Arabic",
+        em_px: float = 62,
+        bold: bool = True,
+        font_file: Optional[str] = None,
+        fallback: Optional[Face] = None,
+        backend: str = "auto",
+    ) -> "Measurer":
+        face = load_face(font_file or family, bold=bold)
+        return cls(face, em_px, fallback=fallback, backend=backend, bold=bold)
+
+    # -- measuring ------------------------------------------------------------
+
+    @property
+    def fallback(self) -> Optional[Face]:
+        if self._fallback is None:
+            self._fallback = default_fallback_face(self.bold)
+        return self._fallback
+
+    @property
+    def ass_font_size(self) -> float:
+        """The ``Fontsize`` to write into the ASS style for this em size."""
+        scale = self.face.scale
+        if scale <= 0:  # pragma: no cover - defensive
+            return self.em_px
+        return self.em_px / scale
+
+    def width(self, text: str) -> float:
+        """Width in pixels of ``text`` as libass will draw it."""
+        if not text:
+            return 0.0
+        total = 0.0
+        for run, face in self._runs(text):
+            if face is self.face:
+                px = self.em_px
+            else:
+                px = self.em_px if self.fallback_matched else self.ass_font_size
+            if self.backend == "pil":
+                total += self._pil_font(face, px).getlength(run)
+            else:
+                total += estimate_width(run, px)
+        return total
+
+    def ass_text(self, text: str) -> str:
+        """Escape ``text`` for ASS, pinning substituted runs to the caption size.
+
+        libass draws a fallback face at the raw ``Fontsize`` while the caption
+        font is drawn smaller, so a ``%`` or a Latin word comes out visibly
+        larger than the Arabic around it. Wrapping those runs in ``\fs`` puts
+        them back at the size the line was measured at.
+        """
+        from .ass import escape_text
+
+        if not self.fallback_matched:
+            return escape_text(text)
+        size = int(round(self.em_px))
+        restore = int(round(self.ass_font_size))
+        parts: List[str] = []
+        for run, face in self._runs(text):
+            escaped = escape_text(run)
+            if face is not self.face and size != restore:
+                parts.append("{\\fs%d}%s{\\fs%d}" % (size, escaped, restore))
+            else:
+                parts.append(escaped)
+        return "".join(parts)
+
+    def missing_glyphs(self, text: str) -> List[str]:
+        """Characters in ``text`` no available font can draw."""
+        missing = self.face.missing(text)
+        fallback = self.fallback
+        if not missing or fallback is None:
+            return missing
+        return [ch for ch in missing if not fallback.has(ch)]
+
+    # -- internals ------------------------------------------------------------
+
+    def _pil_font(self, face: Face, px: float):
+        px = max(px, 1.0)
+        key = (face.path, round(px, 3))
+        font = self._fonts.get(key)
+        if font is None:
+            font = ImageFont.truetype(face.path, px, layout_engine=ImageFont.Layout.RAQM)
+            self._fonts[key] = font
+        return font
+
+    def _runs(self, text: str) -> List[Tuple[str, Face]]:
+        fallback = self.fallback
+        runs: List[Tuple[str, Face]] = []
+        current = ""
+        current_face = self.face
+        for char in text:
+            face = current_face
+            if not char.isspace():
+                face = self.face
+                if fallback is not None and not self.face.has(char) and fallback.has(char):
+                    face = fallback
+            if face is not current_face and current:
+                runs.append((current, current_face))
+                current = ""
+            current_face = face
+            current += char
+        if current:
+            runs.append((current, current_face))
+        return runs
+
+    # -- reporting ------------------------------------------------------------
+
+    def describe(self) -> Dict[str, object]:
+        fallback = self.fallback
+        return {
+            "font": self.face.family,
+            "font_file": self.face.path,
+            "em_px": round(self.em_px, 2),
+            "ass_font_size": round(self.ass_font_size, 2),
+            "libass_scale": round(self.face.scale, 4),
+            "backend": self.backend,
+            "fallback": fallback.family if fallback else None,
+            "fallback_size": "matched" if self.fallback_matched else "raw",
+        }
