@@ -23,6 +23,10 @@ from typing import List, Sequence
 from .widths import Measurer
 
 __all__ = [
+    "text_direction",
+    "is_rtl",
+    "has_rtl",
+    "mixes_directions",
     "wrap",
     "wrap_report",
     "WrapResult",
@@ -66,7 +70,11 @@ def tokenize(text: str) -> List[str]:
     for token in raw:
         glue = False
         if tokens:
-            if token[0] in NO_LINE_START:
+            if _is_latin(tokens[-1][-1]) and _is_latin(token[0]):
+                # a Latin phrase is one thing: "BNP Paribas" does not break
+                # between its words the way Arabic words do
+                glue = True
+            elif token[0] in NO_LINE_START:
                 glue = True
             elif tokens[-1][-1] in NO_LINE_END:
                 glue = True
@@ -104,6 +112,72 @@ class WrapResult:
             "%d word(s) were wider than the frame and had to be split: %s"
             % (len(self.broken_words), ", ".join(self.broken_words[:3]))
         ]
+
+
+def text_direction(text: str) -> str:
+    """``"rtl"`` or ``"ltr"`` for a line, from its first strong character.
+
+    This is the rule bidi itself uses to pick a paragraph direction, and it is
+    the one that matters here: a line that opens with an Arabic word is an
+    Arabic line even when it carries more Latin letters than Arabic ones
+    ("تقارير BNP Paribas تتوقع" has ten Latin letters and fewer Arabic ones,
+    and still reads right to left). Counting instead would leave that line
+    without a direction marker, which is exactly how it came out mirrored.
+    """
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        if bidi in ("R", "AL"):
+            return "rtl"
+        if bidi == "L":
+            return "ltr"
+    for char in text:
+        if unicodedata.bidirectional(char) == "AN":
+            return "rtl"
+    return "ltr"
+
+
+def is_rtl(text: str) -> bool:
+    return text_direction(text) == "rtl"
+
+
+def has_rtl(text: str) -> bool:
+    """True when the line carries any right-to-left text at all.
+
+    This is the test for "is this an Arabic caption line", and it is not the
+    same question as "which way does it read". A wrapped caption can put the
+    tail of a Latin name at the start of a line - "Paribas تتوقع تعافيًا" -
+    and that line is still an Arabic line: without the direction marker it is
+    laid out left to right and the Arabic reads backwards.
+    """
+    for char in text:
+        if unicodedata.bidirectional(char) in ("R", "AL", "AN"):
+            return True
+    return False
+
+
+def mixes_directions(text: str) -> bool:
+    """True when one line carries both right-to-left and left-to-right words.
+
+    libass lays such a line out in logical order on the builds we tested, so
+    the words come out mirrored. satar cannot order the runs without placing
+    them itself, so it says so instead of shipping a caption that reads
+    backwards.
+    """
+    has_rtl = False
+    has_ltr = False
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        if bidi in ("R", "AL"):
+            has_rtl = True
+        elif bidi == "L":
+            has_ltr = True
+        if has_rtl and has_ltr:
+            return True
+    return False
+
+
+def _is_latin(char: str) -> bool:
+    return unicodedata.bidirectional(char) == "L"
 
 
 def _is_combining(char: str) -> bool:

@@ -11,7 +11,7 @@ from typing import Optional, Sequence, Tuple
 
 from . import __version__
 from .ass import ALIGN, AssDocument, Style, colour
-from .breaks import wrap_report
+from .breaks import has_rtl, is_rtl, wrap_report
 from .burn import FfmpegError, burn as burn_video, probe_size
 from .fonts import DEFAULT_FAMILIES, FontError, list_arabic_fonts, load_face, load_default_face
 from .presets import PRESETS, get_preset, preset_for_size
@@ -69,8 +69,9 @@ def _add_font_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument(
         "-f",
         "--font",
-        default="Noto Sans Arabic",
-        help="font family installed on this machine (default: Noto Sans Arabic)",
+        default=None,
+        help="font family installed on this machine (default: the best Arabic "
+        "font here that can draw the whole line)",
     )
     group.add_argument(
         "--font-file",
@@ -85,10 +86,14 @@ def _add_font_options(parser: argparse.ArgumentParser) -> None:
     )
     group.add_argument(
         "--fallback-size",
-        choices=("match", "raw"),
-        default="match",
-        help="when the font lacks a glyph (Latin, %%): draw the substitute at the "
-        "caption's size (match) or at whatever size libass picks (raw)",
+        choices=("raw", "match"),
+        default="raw",
+        help="when the font lacks a glyph (Latin, %%): leave its size to libass "
+        "(raw, default) or pin it with inline overrides (match). Pinning makes "
+        "the size exact, and on some libass builds it lays the line out "
+        "backwards, so it is opt-in "
+        "(match). Overrides make widths exact but some libass builds reorder "
+        "the line around them",
     )
 
 
@@ -199,13 +204,14 @@ def _layout(args: argparse.Namespace, frame: Optional[Tuple[int, int]] = None):
     return preset
 
 
-def _measurer(args: argparse.Namespace, preset) -> Measurer:
+def _measurer(args: argparse.Namespace, preset, text: str = "") -> Measurer:
     bold = not args.no_bold
     if args.font_file:
         face = load_face(args.font_file, bold=bold)
-    elif args.font == DEFAULT_FAMILIES[0]:
-        # nothing was asked for: take whatever Arabic font this machine has
-        face = load_default_face(bold=bold)
+    elif args.font is None:
+        # nothing was asked for: take the best Arabic font this machine has,
+        # preferring one that can draw every character of this text
+        face = load_default_face(bold=bold, text=text)
     else:
         face = load_face(args.font, bold=bold)
     if not face.covers_arabic:
@@ -220,11 +226,28 @@ def _measurer(args: argparse.Namespace, preset) -> Measurer:
         preset.em_px,
         backend=args.backend,
         bold=not args.no_bold,
-        fallback_matched=getattr(args, "fallback_size", "match") == "match",
+        fallback_matched=getattr(args, "fallback_size", "raw") == "match",
     )
 
 
-def _style(args: argparse.Namespace, preset, measurer: Measurer) -> Style:
+def _resolve_alignment(align: str, text: str) -> str:
+    """Swap left and right when the text reads the other way.
+
+    libass takes the paragraph direction from the alignment, so a left-aligned
+    Arabic line is laid out left to right and reads backwards. "Left" for an
+    Arabic caption means the end of the line, which is the right edge.
+    """
+    if not text:
+        return align
+    if "-left" in align and has_rtl(text):
+        return align.replace("-left", "-right")
+    if "-right" in align and not is_rtl(text):
+        return align.replace("-right", "-left")
+    return align
+
+
+def _style(args: argparse.Namespace, preset, measurer: Measurer, text: str = "") -> Style:
+    alignment = ALIGN[_resolve_alignment(args.align, text)]
     return Style(
         font_name=measurer.face.family,
         font_size=measurer.ass_font_size,
@@ -233,7 +256,7 @@ def _style(args: argparse.Namespace, preset, measurer: Measurer) -> Style:
         bold=not args.no_bold,
         outline=preset.outline if args.outline is None else args.outline,
         shadow=preset.shadow if args.shadow is None else args.shadow,
-        alignment=ALIGN[args.align],
+        alignment=alignment,
         margin_l=preset.margin_left,
         margin_r=preset.margin_right,
         margin_v=preset.margin_bottom,
@@ -299,9 +322,10 @@ def _cmd_break(args: argparse.Namespace) -> int:
         return 2
 
     preset = _layout(args)
-    measurer = _measurer(args, preset)
+    measurer = _measurer(args, preset, text)
     result = wrap_report(text, measurer, preset.max_text_width)
     _report_font(measurer, text, args.json)
+    
 
     if args.json:
         payload = {
@@ -332,9 +356,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
         _warn("no such file: %s" % args.input)
         return 2
 
-    preset = _layout(args)
-    measurer = _measurer(args, preset)
     content = _read(args.input)
+    preset = _layout(args)
+    measurer = _measurer(args, preset, content)
     suffix = os.path.splitext(args.input)[1].lower()
 
     if suffix in (".ass", ".ssa"):
@@ -359,11 +383,12 @@ def _cmd_build(args: argparse.Namespace) -> int:
 
     _report_font(measurer, " ".join(cue.text for cue in cues), args.json)
     events = build_events(cues, measurer, preset.max_text_width, preset.max_lines)
+    
 
     document = AssDocument(
         width=preset.width,
         height=preset.height,
-        style=_style(args, preset, measurer),
+        style=_style(args, preset, measurer, content),
         title=args.title,
         generator="satar %s" % __version__,
     )
@@ -408,7 +433,12 @@ def _cmd_burn(args: argparse.Namespace) -> int:
     width, height, duration = probe_size(args.video)
     target = args.size
     preset = _layout(args, frame=target or (width, height))
-    measurer = _measurer(args, preset)
+    source_text = ""
+    if not args.ass and (args.text or args.subs):
+        path = args.text or args.subs
+        if os.path.exists(path):
+            source_text = _read(path)
+    measurer = _measurer(args, preset, source_text)
 
     if args.ass:
         ass_path = args.ass
@@ -437,12 +467,13 @@ def _cmd_burn(args: argparse.Namespace) -> int:
             return 2
         _report_font(measurer, " ".join(cue.text for cue in cues), args.json)
         events = build_events(cues, measurer, preset.max_text_width, preset.max_lines)
+        
 
         ass_path = args.ass_out or os.path.splitext(args.output)[0] + ".ass"
         document = AssDocument(
             width=preset.width,
             height=preset.height,
-            style=_style(args, preset, measurer),
+            style=_style(args, preset, measurer, content),
             title=os.path.basename(args.video),
             generator="satar %s" % __version__,
         )

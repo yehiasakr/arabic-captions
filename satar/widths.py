@@ -12,12 +12,13 @@ Two backends:
     A table of per-character widths in em units. No dependencies, roughly
     +/-15% on Arabic. Used only when Pillow or Raqm is missing.
 
-Characters the chosen font has no glyph for are measured with a fallback
-font, because that is what libass does when it draws them. Note the quirk
-that measurement has to copy: libass sizes the caption font by its own
-ascender-to-descender box but draws a fallback face at the raw ``Fontsize``,
-so a ``%`` or a Latin word inside Arabic comes out visibly larger than the
-letters around it. satar measures that honestly and warns when it happens.
+Characters the chosen font has no glyph for are measured with the font
+libass would substitute, at the size libass would use, and the line written
+for ASS pins that run to the same em with ``\\fn`` and ``\\fs`` so the size
+holds wherever it is drawn. Every right-to-left line also carries U+202B and
+U+202C, because libass otherwise decides the direction of a line from its
+first characters and lays an Arabic caption that opens with a number out
+left to right. See :meth:`Measurer.ass_text`.
 """
 
 from __future__ import annotations
@@ -28,7 +29,21 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from .fonts import Face, FontError, load_face
 
-__all__ = ["Measurer", "estimate_width", "estimate_em", "have_exact_backend"]
+__all__ = [
+    "Measurer",
+    "RLE",
+    "PDF",
+    "estimate_width",
+    "estimate_em",
+    "have_exact_backend",
+]
+
+#: Right-to-left embedding and pop directional formatting. libass reads the
+#: paragraph direction from the alignment and gets a line that starts with a
+#: digit or a Latin word wrong; these two characters fix the direction at the
+#: source. Zero width, so they change no measurement.
+RLE = "\u202b"
+PDF = "\u202c"
 
 try:  # pragma: no cover - exercised by whichever branch the machine takes
     from PIL import ImageFont, features as _pil_features
@@ -208,7 +223,7 @@ class Measurer:
         fallback: Optional[Union[Face, Sequence[Face]]] = None,
         backend: str = "auto",
         bold: bool = True,
-        fallback_matched: bool = True,
+        fallback_matched: bool = False,
     ) -> None:
         self.face = face
         self.em_px = float(em_px)
@@ -285,19 +300,49 @@ class Measurer:
         return total
 
     def ass_text(self, text: str) -> str:
-        """Escape ``text`` for ASS, naming the face and size of every run.
+        """Turn one caption line into the ASS text field.
 
-        Leaving a substituted run to libass means guessing twice: which face
-        fontconfig hands over, and what size libass draws it at. Both differ
-        between machines, so the width that was measured stops matching the
-        width on screen. Naming the face (``\fn``) and the Fontsize that
-        produces the measured em (``\fs``) removes the guess: the run is
-        drawn with the file that was measured, at the size it was measured.
+        Three things go in, and all three are needed to get a line that reads
+        in the right order at one size:
+
+        - **The paragraph direction.** A line that starts with a digit or a
+          Latin word is laid out left to right by libass, so an Arabic caption
+          reads backwards: "12.5% من عائدات" comes out with the number at the
+          wrong end. U+202B (right-to-left embedding) at the start of the line
+          and U+202C (pop directional formatting) at the end fix the direction
+          at the source. Measured on ffmpeg 8.1.3, and on the five shapes in
+          ``tests/test_render.py``: digits first, a Latin name in the middle,
+          digits only, pure Arabic, and all of them mixed. A line with no
+          right-to-left text is left alone.
+        - **The size of a substituted run.** A character the caption font
+          cannot draw is drawn by another face, and libass sizes that face by
+          its own ascender-descender box, so the glyph lands at a size nothing
+          here controls - a percent sign at twice the caption size. ``\\fn``
+          and ``\\fs`` on the run pin it to the em the line was measured at.
+        - **Escaping**, for the two characters ASS treats as markup.
+
+        0.1.3 removed the run splitting because a split line was coming out
+        mirrored, and blamed the split. The split was not the cause: the
+        paragraph direction was missing, and with the embedding in place the
+        order survives the split. Both are on at once now.
+
+        ``fallback_matched=False`` (``--fallback-size raw``) turns off the
+        size pinning only. The direction is not optional.
         """
         from .ass import escape_text
+        from .breaks import has_rtl
 
         if not self.fallback_matched:
-            return escape_text(text)
+            body = escape_text(text)
+        else:
+            body = self._pinned_text(text)
+        if not has_rtl(text):
+            return body
+        return RLE + body + PDF
+
+    def _pinned_text(self, text: str) -> str:
+        """``text`` with every substituted run named and sized."""
+        from .ass import escape_text
 
         nameable = family_resolves_to(self.face, self.bold)
         restore = (

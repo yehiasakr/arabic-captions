@@ -34,6 +34,8 @@ __all__ = [
     "list_arabic_fonts",
     "font_search_dirs",
     "DEFAULT_FAMILIES",
+    "EXPECTED_FAMILY",
+    "COVERING_FAMILIES",
     "ARABIC_SAMPLE",
 ]
 
@@ -56,16 +58,35 @@ _EXTENSIONS = (".ttf", ".otf", ".ttc", ".otc")
 ARABIC_SAMPLE = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 
 #: Tried in order when the user does not name a font.
+#: Fonts drawn for Arabic first, and the ones people expect to see. A face
+#: designed for the script beats a general one that happens to carry its
+#: letters, so these come before anything else when they can draw the line.
 DEFAULT_FAMILIES = (
-    "Noto Sans Arabic",
     "Cairo",
     "Almarai",
     "IBM Plex Sans Arabic",
     "Tajawal",
+    "Noto Sans Arabic",
     "Noto Naskh Arabic",
     "Noto Kufi Arabic",
     "Geeza Pro",
     "Segoe UI",
+)
+
+#: The face people expect for Arabic captions when nothing drawn for the
+#: script can cover the whole line. It gets used anyway, with a borrowed glyph
+#: and a warning, because it is the right typeface for the job.
+EXPECTED_FAMILY = "Noto Sans Arabic"
+
+#: General fonts that carry Arabic letters as well as Latin. Last resort: one
+#: of these draws the whole line at one size, at the cost of Arabic that looks
+#: like an afterthought.
+COVERING_FAMILIES = (
+    "Noto Sans Arabic UI",
+    "Noto Sans",
+    "Liberation Sans",
+    "DejaVu Sans",
+    "DejaVu Sans Mono",
 )
 
 
@@ -378,8 +399,46 @@ def load_face(path_or_family: str, bold: bool = False) -> Face:
     return face
 
 
-def load_default_face(bold: bool = True) -> Face:
-    """The first font installed here that can really set Arabic."""
+def load_default_face(bold: bool = True, text: str = "") -> Face:
+    """The font to set this text in, in the order satar prefers.
+
+    Given the text, the order is:
+
+    1. A font drawn for Arabic that can also draw every character of the line
+       (Cairo, Almarai, IBM Plex Sans Arabic, Tajawal, then the Noto Arabic
+       families). One face, one size, no borrowed glyph, and it is type made
+       for the script.
+    2. Noto Sans Arabic, the face people expect, when nothing drawn for
+       Arabic can cover the line. It is used anyway and the caller warns:
+       the borrowed glyph is drawn at a size satar does not control.
+    3. Anything else that covers the line, DejaVu last.
+
+    Pinning a borrowed glyph to the caption size with inline overrides is the
+    other way to get one size, and it lays the line out backwards on the
+    libass builds tested here, so it is not the default.
+    """
+    if text:
+        for family in DEFAULT_FAMILIES:
+            try:
+                face = load_face(family, bold=bold)
+            except FontError:
+                continue
+            if face.covers_arabic and not face.missing(text):
+                return face
+        for family in (EXPECTED_FAMILY,) + tuple(DEFAULT_FAMILIES):
+            try:
+                face = load_face(family, bold=bold)
+            except FontError:
+                continue
+            if face.covers_arabic:
+                return face
+        for family in COVERING_FAMILIES:
+            try:
+                face = load_face(family, bold=bold)
+            except FontError:
+                continue
+            if face.covers_arabic and not face.missing(text):
+                return face
     for family in DEFAULT_FAMILIES:
         try:
             face = load_face(family, bold=bold)
