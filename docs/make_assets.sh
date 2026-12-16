@@ -30,4 +30,9 @@ for name in before after after-quote; do
   ffmpeg -hide_banner -y -loglevel error -i "docs/$name.png" -vf "scale=540:-1" "docs/$name-small.png"
 done
 
+echo "looping GIF for the top of the README"
+ffmpeg -hide_banner -y -loglevel error -ss 1.2 -t 3.5 -i docs/demo.mp4 \
+  -filter_complex "[0:v]fps=10,scale=380:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3" \
+  -loop 0 docs/demo.gif
+
 ls -la docs
