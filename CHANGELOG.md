@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.2.1 - 2026-12-16
+
+**A glossary.** `sutur translate ... --terms names.tsv` takes a plain file of
+`source = target` pairs and applies it to every cue, so a name, a place or a
+set phrase comes out the way the list says instead of the way the engine
+guessed. This is the fix for the weakness 2.2.0 documented: "قناة السويس" came
+back as "Soyce Channel", and with `قناة السويس = Suez Canal` in the list the
+same sentence gives "In the first month of the war, the Egyptian economy lost
+twelve percent of the proceeds of Suez Canal."
+
+The source term is masked out of the sentence before the engine sees it and the
+target term written in afterwards, so the engine never gets a chance at it.
+Matching is whole-term and case-sensitive: "قناة السويس" is replaced, "قناة" on
+its own is not. The timing does not move, and the Word file carries the
+corrected line.
+
+- A terms file line without an `=` is an error that names the line, rather than
+  being skipped.
+- Blank lines and `#` comments are allowed.
+- The README says to keep the list to names and set phrases: a long clause
+  masked out can pull the grammar with it.
+
+Also in this release: every link and image in the README is absolute, so the
+PyPI page renders them, and `examples/demo.txt` is linked from the repository.
+
 ## 2.2.0 - 2026-12-16
 
 **Translation.** `sutur translate interview.srt --to en -o interview-en.srt`

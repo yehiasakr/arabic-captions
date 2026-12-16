@@ -55,7 +55,7 @@ Three things it handles that a plain character count does not:
 ![a 3.5 second loop of the demo clip](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/demo.gif)
 
 The loop above is `docs/demo.mp4`, fifteen seconds at 1080x1920 burned with
-`sutur burn` from [`examples/demo.txt`](examples/demo.txt). The subtitle file
+`sutur burn` from [`examples/demo.txt`](https://raw.githubusercontent.com/yehiasakr/sutur/main/examples/demo.txt). The subtitle file
 it used is [`docs/demo.ass`](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/demo.ass), and
 [`docs/make_assets.sh`](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/make_assets.sh) regenerates all of it.
 
@@ -338,6 +338,37 @@ These pairs were run here, on this machine, with the sentence
 All four read naturally. The English drops an article, which is the kind of
 thing this size of model does and a reader fixes in the Word file.
 
+### A glossary, for names and places
+
+Argos guesses at names. A glossary overrides the guess: a plain text file of
+`source = target` pairs, applied to every cue.
+
+```
+# names and places that must not be guessed at
+قناة السويس = Suez Canal
+```
+
+```bash
+sutur translate interview.srt --to en -o interview-en.srt --terms names.tsv
+```
+
+The source term is taken out of the sentence before the engine sees it and the
+target term is written in afterwards, so the engine cannot guess at it at all.
+Matching is whole-term and case-sensitive: "قناة السويس" is replaced, "قناة" on
+its own is not. The timing does not move, and the Word file shows the corrected
+line beside the original.
+
+Same sentence, with and without the glossary:
+
+| | |
+|---|---|
+| no glossary | In the first month of the war, the Egyptian economy lost 12 percent of the Soyce Channel revenues. |
+| with `قناة السويس = Suez Canal` | In the first month of the war, the Egyptian economy lost twelve percent of the proceeds of Suez Canal. |
+
+Keep the list to names, places and set phrases. A long clause masked out of a
+sentence can pull the grammar with it, because the engine is translating
+around a hole; a noun phrase it cannot see is exactly what it is there for.
+
 ### Known limitation: names and places
 
 Argos does not carry a dictionary of proper nouns, so a name it has not seen
@@ -347,8 +378,9 @@ English, one English mistake reaches all of them. Found here with "قناة
 English, French and German and "Canal de la Soya" in Spanish. The rest of that
 sentence, numbers included, was right.
 
-That is the one thing to check before a translation goes anywhere. Read it
-against the original in the Word file and fix the names by hand.
+That is the one thing to check before a translation goes anywhere. A glossary
+is the fix for the names you know are coming; for the rest, read it against the
+original in the Word file.
 
 ## Frame presets
 
@@ -382,7 +414,7 @@ sutur burn VIDEO -o OUT.mp4 (--text FILE | --subs FILE | --ass FILE) [options]
 sutur build INPUT -o OUT.ass [--duration SECONDS] [options]
 sutur break TEXT [--file FILE] [options]
 sutur transcribe VIDEO -o OUT.srt [--lang CODE] [--model NAME] [--docx OUT.docx]
-sutur translate IN.srt --to LANG -o OUT.srt [--from CODE] [--docx OUT.docx]
+sutur translate IN.srt --to LANG -o OUT.srt [--from CODE] [--terms FILE] [--docx OUT.docx]
 sutur presets
 sutur fonts
 ```
