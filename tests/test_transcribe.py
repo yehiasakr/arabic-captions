@@ -153,7 +153,9 @@ class TranscribeTests(unittest.TestCase):
         self.assertEqual(engine.called_with["language"], "ar")
         self.assertEqual(engine.called_with["beam_size"], 1)
         self.assertIn(asr.DEFAULT_MODEL, asr.MODEL_SIZES)
-        self.assertLessEqual(asr.DEFAULT_MODEL, "small")
+        # small is the default because base is unusable on real Arabic audio
+        self.assertEqual(asr.DEFAULT_MODEL, "small")
+        self.assertEqual(asr.FALLBACK_MODEL, "medium")
 
     def test_a_missing_engine_names_the_install_command(self):
         with mock.patch.dict("sys.modules", {"faster_whisper": None}):
@@ -336,7 +338,10 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(transcript.model, asr.FALLBACK_MODEL)
         self.assertEqual(len(transcript.segments), 1)
         self.assertTrue(any("no speech" in message for message in messages))
-        self.assertTrue(any("484 MB" in message for message in messages))
+        notes = [message for message in messages if isinstance(message, str)]
+        self.assertTrue(any("no speech" in note for note in notes))
+        # the download is named before it happens, with its size
+        self.assertTrue(any(asr.MODEL_SIZES[asr.FALLBACK_MODEL] in note for note in notes))
 
     def test_a_real_result_does_not_fall_back(self):
         asked = []

@@ -217,6 +217,15 @@ class JobTests(unittest.TestCase):
         self.assertIn("ليس فيديو", job.error)
         self.assertEqual(job.as_dict()["step"], "توقف")
 
+    def test_the_page_says_what_the_first_download_costs_and_what_it_gives(self):
+        for lang, size, sentence in (
+            ("en", "484 MB", "draft to correct against the audio"),
+            ("ar", "484", "مسودة"),
+        ):
+            page = ui.render_page(lang)
+            self.assertIn(size, page)
+            self.assertIn(sentence, page)
+
 
 if __name__ == "__main__":
     unittest.main()
