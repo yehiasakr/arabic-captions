@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "satar"
-version = "0.1.0"
+version = "0.1.1"
 description = "Arabic captions that fit: measured line breaking and ASS subtitles for ffmpeg"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Yehia Sakr" }]
 keywords = ["arabic", "rtl", "captions", "subtitles", "ass", "ffmpeg", "video", "line-breaking"]
@@ -29,6 +29,11 @@ dev = ["pytest>=7"]
 
 [project.scripts]
 satar = "satar.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/yehiasakr/arabic-captions"
+Repository = "https://github.com/yehiasakr/arabic-captions"
+Issues = "https://github.com/yehiasakr/arabic-captions/issues"
 
 [tool.setuptools]
 packages = ["satar"]

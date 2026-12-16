@@ -2,6 +2,8 @@
 
 **Arabic captions that fit.**
 
+[![ci](https://github.com/yehiasakr/arabic-captions/actions/workflows/ci.yml/badge.svg)](https://github.com/yehiasakr/arabic-captions/actions/workflows/ci.yml)
+
 `satar` (سطر, "line") breaks Arabic text into lines that actually fit the
 frame, writes an ASS subtitle file that ffmpeg can shape and burn, and runs
 the burn for you. One command takes a text file and a video to a captioned
@@ -30,20 +32,32 @@ Three things it handles that a plain character count does not:
 | ![before](docs/before-small.png) | ![after](docs/after-small.png) |
 | Runs off both edges, and the `%` is drawn twice the size of the digits around it. | Inside the safe area, one size for the whole line. |
 
-A 15 second clip made with the tool is in [`docs/demo.mp4`](docs/demo.mp4),
-and the subtitle file it burned is [`docs/demo.ass`](docs/demo.ass).
+![a 3.5 second loop of the demo clip](docs/demo.gif)
+
+The loop above is `docs/demo.mp4`, fifteen seconds at 1080x1920 burned with
+`satar burn` from [`examples/demo.txt`](examples/demo.txt). The subtitle file
+it used is [`docs/demo.ass`](docs/demo.ass), and
+[`docs/make_assets.sh`](docs/make_assets.sh) regenerates all of it.
 
 ## Install
 
-Not on PyPI yet. From a checkout:
+Not on PyPI yet. From the repository:
 
 ```bash
+git clone https://github.com/yehiasakr/arabic-captions.git
+cd arabic-captions
 pip install -e .
+```
+
+or straight from git:
+
+```bash
+pip install git+https://github.com/yehiasakr/arabic-captions.git
 ```
 
 Requirements:
 
-- Python 3.9 or newer.
+- Python 3.10 or newer.
 - Pillow (`pip` brings it in). It needs the Raqm layout engine, which every
   recent Pillow wheel includes; without it satar falls back to estimated
   widths and says so.
@@ -276,6 +290,9 @@ The pieces are usable on their own: `satar.fonts.load_face`,
   over.
 - Tuned for Arabic. Hebrew would break sensibly but the presets and the
   defaults are sized for Arabic script.
+- A font with no Arabic in it is refused rather than used. libass would
+  quietly substitute another font for every letter and draw it at a size
+  nothing here can predict, so `satar` stops and says so.
 - No fontconfig on the machine (a bare Windows install, for example) means
   `--font-file path/to/font.ttf` rather than a family name.
 
@@ -291,8 +308,10 @@ in `tests/test_render.py`: they burn a line with ffmpeg and compare the ink
 on screen with the width satar measured, which is the check that keeps
 line breaking honest.
 
-CI runs the suite on Python 3.9 to 3.12 with ffmpeg and Noto fonts installed,
-plus a job with no Pillow at all to keep the estimated path working.
+CI runs the suite on Python 3.10 to 3.13 with ffmpeg and Noto fonts installed,
+plus a job with no Pillow at all to keep the estimated path working. Before the
+tests run it checks that a font which can actually set Arabic resolves, because
+a Latin-only font would make the calibration numbers meaningless.
 
 ## Licence
 
