@@ -272,6 +272,11 @@ sutur transcribe interview.mp4 -o interview.srt --model small  # a bigger model
 sutur transcribe interview.mp4 -o interview.srt --docx interview.docx
 ```
 
+If `base` finds nothing in a file that clearly has sound, sutur says so, gets
+the `small` model once (about 484 MB) and tries again, without you passing a
+flag. It is the difference between an empty subtitle file and a usable one on
+real footage; on a clean recording it never triggers.
+
 The language is detected unless `--lang` names one. `--docx` writes the speech
 as a Word file: a heading with the file name, the language and the date, then a
 table with the timecode of each line and the line itself, so a producer can
@@ -304,8 +309,9 @@ sutur translate interview.srt --to en -o interview-en.srt
 ```
 
 The language packages download once (about 94 MB for Arabic to English, 81 MB
-for English to French, 159 MB for English to German) and after that the machine
-is offline as far as translation goes. A direct package is used when Argos has
+for English to French, 159 MB for English to German) into
+`~/.local/share/sutur/models`, and after that the machine is offline as far as
+translation goes. A direct package is used when Argos has
 one; otherwise it pivots through English, which is how Arabic reaches French,
 Spanish and German.
 

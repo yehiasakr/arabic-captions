@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.3.0 - 2026-12-16
+
+**Translation no longer needs argostranslate, torch or the CUDA libraries.**
+The Argos language packages are CTranslate2 models with a sentencepiece model
+beside them, so sutur now reads the same package index, downloads the same
+files, and runs the same models directly.
+
+Install size, measured: `sutur[translate]` was 5.8 GB in a fresh virtual
+environment (torch 1.2 GB of it, plus the CUDA libraries and stanza, which
+argostranslate imports unconditionally). It is now about 200 MB, and the
+language packages are the same 81 to 159 MB they always were.
+
+Nothing anyone already runs changes: same command, same flags, same `--terms`
+glossary, same timing guarantee, same Word file. The only difference is the
+package behind `pip install "sutur[translate]"`.
+
+The output is the same model with the same beam, but it is not byte-identical
+to 2.2.1 on every sentence, because argostranslate runs stanza's tokenizer and
+multi-word-token expansion over the source first, and that changes the tokens
+the model sees. Six sentences, before and after:
+
+| source | 2.2.1 (argostranslate) | 2.3.0 (direct) |
+|---|---|---|
+| ar: the Suez sentence | In the first month of the war, the Egyptian economy lost 12 percent of the Soyce Channel revenues. | same |
+| ar: the village sentence | There are only ten houses left in the village, three without roof. | There are only ten houses left in the village, three of them without a roof. |
+| ar: the foreign minister sentence | The Foreign Minister said that the negotiations would resume next week in Geneva. | The Minister for Foreign Affairs said that the negotiations would resume next week in Geneva. |
+| ar to fr: the village sentence | Il ne reste que dix maisons dans le village, trois sans toit. | Il ne reste que dix maisons dans le village, dont trois sans toit. |
+| ar to fr: the Suez sentence | Dans le premier mois de la guerre, l'économie égyptienne a perdu 12 pour cent des revenus du canal Soyce. | same |
+| en to ar: the village sentence | القرية كانت هادئة ذلك الصباح والطريق كان فارغاً | القرية كانت هادئة في ذلك الصباح والطريق كان فارغاً |
+
+Two of six identical, four differ by a word or two with the same meaning.
+Matching exactly would mean keeping stanza, which is the 5.8 GB this release
+removes.
+
+**The default model now falls back on its own.** When `base` finds nothing in a
+file that clearly has sound in it, sutur says so in one line, downloads the
+`small` model once (about 484 MB), and tries again: first with the detected
+language, then with the two next-best guesses if detection itself was unsure,
+and without word timestamps, which is the setting that returns nothing on hard
+audio. The attempt that produces the most text wins. A person with a real
+recording is no longer left holding an empty subtitle file and a flag to
+discover. `allow_fallback=False` (and the API) turns it off.
+
+Measured on Abd al-Karim Qasim's 1963 office recording, 30 s: `base` returned
+nothing, the fallback downloaded `small` and produced 18 cues, 30 s of Arabic,
+in 93 s on one core.
+
 ## 2.2.1 - 2026-12-16
 
 **A glossary.** `sutur translate ... --terms names.tsv` takes a plain file of
