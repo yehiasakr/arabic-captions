@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.2.0 - 2026-12-16
+
+**Translation.** `sutur translate interview.srt --to en -o interview-en.srt`
+translates a subtitle file with Argos, locally: no account, no key, language
+packages downloaded once and nothing sent anywhere afterwards.
+
+The timing never moves. Each translated cue keeps the original's start and end
+to the millisecond; the line is broken again by the same wrapping engine as
+every other caption, in the face its own characters need, never squeezed into
+the original's line breaks. A translation that needs more lines than the frame
+allows keeps every line, and the command reports how many cues that happened
+to.
+
+`--docx` now writes the original and the translation side by side, one row per
+cue, so a translation can be checked against what was said before it is sent.
+
+Proven here for Arabic into English, French, Spanish and German, and English
+into Arabic. Argos is weak on proper nouns: "Suez Canal" came back as "Soyce
+Channel" in English, French and German and "Canal de la Soya" in Spanish, and
+because the French, Spanish and German paths pivot through English the same
+mistake reaches all of them. The README shows the actual sentences rather than
+a claim.
+
+- The engine is an optional extra (`pip install "sutur[translate]"`), never a
+  hard dependency. Without it the command names the install line and exits 5.
+- `--no-download` refuses to fetch a language package and says which one is
+  missing.
+
 ## 2.1.0 - 2026-12-16
 
 **Transcription.** `sutur transcribe video.mp4 -o subs.srt` writes subtitles

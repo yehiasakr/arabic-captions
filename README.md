@@ -49,15 +49,15 @@ Three things it handles that a plain character count does not:
 
 | The usual recipe: `textwrap` on a character count | With `sutur` |
 |---|---|
-| ![before](docs/before-small.png) | ![after](docs/after-small.png) |
+| ![before](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/before-small.png) | ![after](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/after-small.png) |
 | Runs off both edges, and the `%` is drawn twice the size of the digits around it. | Inside the safe area, one size for the whole line. |
 
-![a 3.5 second loop of the demo clip](docs/demo.gif)
+![a 3.5 second loop of the demo clip](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/demo.gif)
 
 The loop above is `docs/demo.mp4`, fifteen seconds at 1080x1920 burned with
 `sutur burn` from [`examples/demo.txt`](examples/demo.txt). The subtitle file
-it used is [`docs/demo.ass`](docs/demo.ass), and
-[`docs/make_assets.sh`](docs/make_assets.sh) regenerates all of it.
+it used is [`docs/demo.ass`](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/demo.ass), and
+[`docs/make_assets.sh`](https://raw.githubusercontent.com/yehiasakr/sutur/main/docs/make_assets.sh) regenerates all of it.
 
 The pictures and the loop are set in Noto Sans Arabic, the face sutur falls
 back to when none of Cairo, Almarai, IBM Plex Sans Arabic or Tajawal is
@@ -293,6 +293,63 @@ before, and `sutur transcribe` says so and names the command to run:
 sutur: transcription needs the optional engine, which is not installed: pip install "sutur[transcribe]"
 ```
 
+## Translation
+
+`sutur translate` translates a subtitle file with Argos, on your own machine.
+No account, no key, nothing sent anywhere:
+
+```bash
+pip install "sutur[translate]"
+sutur translate interview.srt --to en -o interview-en.srt
+```
+
+The language packages download once (about 94 MB for Arabic to English, 81 MB
+for English to French, 159 MB for English to German) and after that the machine
+is offline as far as translation goes. A direct package is used when Argos has
+one; otherwise it pivots through English, which is how Arabic reaches French,
+Spanish and German.
+
+**The timing never moves.** Each translated cue keeps the original's start and
+end to the millisecond. What changes is the wrapping: a translated line is a
+different length, so it is broken again by the same engine as every other
+caption, in the face its own characters need, and never squeezed into the
+original's line breaks. When a translation needs more lines than the frame
+allows, every line is kept and the command says how many cues that happened to,
+because a translation with a line missing is worse than a line too many.
+
+`--docx` writes the original and the translation in adjacent columns, one row
+per cue, so the translation can be checked against what was actually said
+before it goes anywhere.
+
+### What is proven
+
+These pairs were run here, on this machine, with the sentence
+
+> لم يبق في القرية سوى عشرة بيوت، وثلاثة منها بلا سقف.
+
+| to | output |
+|---|---|
+| `en` | There are only ten houses left in the village, three without roof. |
+| `fr` | Il ne reste que dix maisons dans le village, trois sans toit. |
+| `es` | Sólo quedan diez casas en el pueblo, tres sin techo. |
+| `de` | Es gibt nur noch zehn Häuser im Dorf, drei ohne Dach. |
+| `en` to `ar` | هناك عشرة منازل فقط في القرية، ثلاثة بدون سقف. |
+
+All four read naturally. The English drops an article, which is the kind of
+thing this size of model does and a reader fixes in the Word file.
+
+### Known limitation: names and places
+
+Argos does not carry a dictionary of proper nouns, so a name it has not seen
+comes out wrong, and because the French, Spanish and German paths pivot through
+English, one English mistake reaches all of them. Found here with "قناة
+السويس", which should be "Suez Canal" and came back as "Soyce Channel" in
+English, French and German and "Canal de la Soya" in Spanish. The rest of that
+sentence, numbers included, was right.
+
+That is the one thing to check before a translation goes anywhere. Read it
+against the original in the Word file and fix the names by hand.
+
 ## Frame presets
 
 | preset | frame | margins L / R / T / B | text | lines |
@@ -325,6 +382,7 @@ sutur burn VIDEO -o OUT.mp4 (--text FILE | --subs FILE | --ass FILE) [options]
 sutur build INPUT -o OUT.ass [--duration SECONDS] [options]
 sutur break TEXT [--file FILE] [options]
 sutur transcribe VIDEO -o OUT.srt [--lang CODE] [--model NAME] [--docx OUT.docx]
+sutur translate IN.srt --to LANG -o OUT.srt [--from CODE] [--docx OUT.docx]
 sutur presets
 sutur fonts
 ```
@@ -560,6 +618,6 @@ a Latin-only font would make the calibration numbers meaningless.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/yehiasakr/sutur/blob/main/LICENSE).
 
 Yehia Sakr, 2026.

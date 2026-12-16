@@ -5,8 +5,8 @@ Bug reports and patches are welcome.
 ## Setting up
 
 ```bash
-git clone https://github.com/yehiasakr/arabic-captions.git
-cd arabic-captions
+git clone https://github.com/yehiasakr/sutur.git
+cd sutur
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -e .
