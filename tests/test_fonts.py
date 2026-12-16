@@ -4,8 +4,8 @@ import os
 import unittest
 from unittest import mock
 
-from satar import fonts as fonts_module
-from satar.fonts import (
+from sutur import fonts as fonts_module
+from sutur.fonts import (
     ARABIC_SAMPLE,
     Face,
     FontError,
@@ -149,7 +149,7 @@ class LookupTests(unittest.TestCase):
     def test_unknown_family_names_the_options(self):
         with self.assertRaises(FontError) as caught:
             resolve_font("No Such Font Family 12345")
-        self.assertIn("satar fonts", str(caught.exception))
+        self.assertIn("sutur fonts", str(caught.exception))
 
     def test_missing_path_is_reported(self):
         with self.assertRaises(FontError):

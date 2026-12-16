@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.widths import PDF, RLE, Measurer, estimate_em, estimate_width, have_exact_backend
+from sutur.widths import PDF, RLE, Measurer, estimate_em, estimate_width, have_exact_backend
 
 from .helpers import (
     estimate_measurer,
@@ -87,7 +87,7 @@ class AssTextTests(unittest.TestCase):
         face = covering_face() or None
         if face is None:
             self.skipTest("no font installed")
-        from satar.widths import Measurer
+        from sutur.widths import Measurer
 
         return Measurer(face, 64, backend="estimate", **kwargs)
 

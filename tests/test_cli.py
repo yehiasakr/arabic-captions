@@ -7,7 +7,7 @@ import os
 import tempfile
 import unittest
 
-from satar.cli import main
+from sutur.cli import main
 
 from .helpers import have_arabic_font
 

@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest import mock
 
-from satar.burn import FfmpegError, burn
+from sutur.burn import FfmpegError, burn
 
 from .helpers import have_ffmpeg
 
@@ -34,7 +34,7 @@ FAKE_FFMPEG = textwrap.dedent(
     destination = sys.argv[-1]
     with open(destination, "wb") as handle:
         handle.write(b"\\x00" * 4096)  # a partial encode
-    mode = os.environ.get("SATAR_TEST_FFMPEG", "fail")
+    mode = os.environ.get("SUTUR_TEST_FFMPEG", "fail")
     if mode == "slow":
         time.sleep(60)
     if mode == "fail":
@@ -73,9 +73,9 @@ class AtomicBurnTests(unittest.TestCase):
 
     def _env(self, mode):
         return {
-            "SATAR_FFMPEG": self.ffmpeg,
-            "SATAR_FFPROBE": self.ffprobe,
-            "SATAR_TEST_FFMPEG": mode,
+            "SUTUR_FFMPEG": self.ffmpeg,
+            "SUTUR_FFPROBE": self.ffprobe,
+            "SUTUR_TEST_FFMPEG": mode,
         }
 
     def _leftovers(self):
@@ -121,7 +121,7 @@ class AtomicBurnTests(unittest.TestCase):
     def test_sigint_leaves_nothing_at_the_destination(self):
         script = (
             "import sys\n"
-            "from satar.burn import burn\n"
+            "from sutur.burn import burn\n"
             "burn(%r, %r, %r)\n" % (self.video, self.subtitles, self.output)
         )
         env = dict(os.environ)

@@ -2,8 +2,8 @@
 
 import unittest
 
-from satar.breaks import NO_LINE_START, has_rtl, normalize, tokenize, wrap, wrap_report
-from satar.widths import Measurer
+from sutur.breaks import NO_LINE_START, has_rtl, normalize, tokenize, wrap, wrap_report
+from sutur.widths import Measurer
 
 from .helpers import estimate_measurer, exact_measurer
 
@@ -129,7 +129,7 @@ class LatinPhraseTests(unittest.TestCase):
         face = covering_face("تقارير BNP Paribas تتوقع تعافيًا في الربع الثالث من 2026، بشرط عودة الشحن.")
         if face is None:
             self.skipTest("no font covers the line")
-        from satar.widths import Measurer, have_exact_backend
+        from sutur.widths import Measurer, have_exact_backend
 
         return Measurer(face, 64, backend="pil" if have_exact_backend() else "estimate")
 

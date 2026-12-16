@@ -10,10 +10,10 @@ import contextlib
 import io
 import unittest
 
-from satar.cli import _cue_units, _report_font, main
-from satar.fonts import ARABIC_SAMPLE, Face
-from satar.subtitles import Cue
-from satar.widths import Measurer
+from sutur.cli import _cue_units, _report_font, main
+from sutur.fonts import ARABIC_SAMPLE, Face
+from sutur.subtitles import Cue
+from sutur.widths import Measurer
 
 from .helpers import have_arabic_font
 

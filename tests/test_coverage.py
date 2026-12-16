@@ -7,8 +7,8 @@ font at a size nobody could predict, so measured widths were 20% short.
 
 import unittest
 
-from satar.fonts import ARABIC_SAMPLE, Face, FontError, load_face
-from satar.widths import Measurer
+from sutur.fonts import ARABIC_SAMPLE, Face, FontError, load_face
+from sutur.widths import Measurer
 
 from .helpers import estimate_measurer, have_arabic_font, system_face
 
@@ -78,7 +78,7 @@ class CliGuardTests(unittest.TestCase):
         import contextlib
         import io
 
-        from satar.cli import main
+        from sutur.cli import main
 
         face = latin_only_face()
         if face is None:

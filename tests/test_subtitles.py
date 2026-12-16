@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.subtitles import (
+from sutur.subtitles import (
     Cue,
     SubtitleError,
     build_events,

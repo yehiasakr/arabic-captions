@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from satar.ass import ALIGN, AssDocument, Style, ass_time, colour, escape_text
+from sutur.ass import ALIGN, AssDocument, Style, ass_time, colour, escape_text
 
 
 class TimeTests(unittest.TestCase):

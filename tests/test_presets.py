@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.presets import PRESETS, get_preset, preset_for_size
+from sutur.presets import PRESETS, get_preset, preset_for_size
 
 
 class PresetTests(unittest.TestCase):

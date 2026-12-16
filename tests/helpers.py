@@ -6,8 +6,8 @@ import shutil
 import subprocess
 import unittest
 
-from satar.fonts import Face, FontError, load_face
-from satar.widths import Measurer, have_exact_backend
+from sutur.fonts import Face, FontError, load_face
+from sutur.widths import Measurer, have_exact_backend
 
 CANDIDATES = (
     "Noto Sans Arabic",

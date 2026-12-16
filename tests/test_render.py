@@ -10,11 +10,11 @@ import subprocess
 import tempfile
 import unittest
 
-from satar.ass import AssDocument, Style
-from satar.burn import escape_filter_path, probe_size
-from satar.fonts import FontError, load_face
-from satar.breaks import wrap
-from satar.widths import PDF, RLE
+from sutur.ass import AssDocument, Style
+from sutur.burn import escape_filter_path, probe_size
+from sutur.fonts import FontError, load_face
+from sutur.breaks import wrap
+from sutur.widths import PDF, RLE
 
 from .helpers import exact_measurer, have_ffmpeg, make_video
 
@@ -214,7 +214,7 @@ class CalibrationTests(unittest.TestCase):
 
         Only fonts that can draw every character of the line are asserted:
         a font that needs a substitute hands the width of that run to libass,
-        which satar cannot promise. The first font that covers the line is
+        which sutur cannot promise. The first font that covers the line is
         used, so the test means the same thing on any machine.
         """
         text = "تقرير BNP Paribas"
@@ -243,11 +243,11 @@ class CalibrationTests(unittest.TestCase):
             self.skipTest("no installed font covers this line")
 
     def test_the_direction_marker_is_what_orders_the_line(self):
-        """satar's line must draw the same as the text wrapped by hand.
+        """sutur's line must draw the same as the text wrapped by hand.
 
         The order of a line is fixed by U+202B/U+202C in the text, not by the
         alignment or by the font. This renders each shape three ways: through
-        satar's formatter, with the same two characters written by hand, and
+        sutur's formatter, with the same two characters written by hand, and
         with neither. The first two have to be identical pixel for pixel, and
         a line that opens with a number has to differ from the third - which
         is the mirrored version this test exists to prevent coming back.
@@ -260,7 +260,7 @@ class CalibrationTests(unittest.TestCase):
                 self.assertEqual(
                     column_profile(ours),
                     column_profile(hand),
-                    "satar's line does not match the same text wrapped by hand",
+                    "sutur's line does not match the same text wrapped by hand",
                 )
                 if opens_with_number:
                     self.assertNotEqual(
@@ -298,7 +298,7 @@ class CalibrationTests(unittest.TestCase):
 @unittest.skipUnless(Image is not None, "Pillow is not installed")
 class BurnTests(unittest.TestCase):
     def test_burn_writes_a_video_with_visible_captions(self):
-        from satar.burn import burn
+        from sutur.burn import burn
 
         with tempfile.TemporaryDirectory() as tmp:
             video = make_video(os.path.join(tmp, "in.mp4"), seconds=1.0, size="320x240")

@@ -2,7 +2,7 @@
 
 import unittest
 
-from satar.subtitles import parse_srt
+from sutur.subtitles import parse_srt
 
 
 class MarkupTests(unittest.TestCase):
