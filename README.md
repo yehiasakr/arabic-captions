@@ -2,7 +2,7 @@
 
 **Captions that fit, in any script. Arabic first.**
 
-[![ci](https://github.com/yehiasakr/arabic-captions/actions/workflows/ci.yml/badge.svg)](https://github.com/yehiasakr/arabic-captions/actions/workflows/ci.yml)
+[![ci](https://github.com/yehiasakr/sutur/actions/workflows/ci.yml/badge.svg)](https://github.com/yehiasakr/sutur/actions/workflows/ci.yml)
 
 sutur is the name this library ships under from 2.0.0. It was called satar
 (سطر) up to 0.1.7; the command, the package and the import are all `sutur`
@@ -120,15 +120,15 @@ finding those ends needs a dictionary or ICU.
 Not on PyPI yet. From the repository:
 
 ```bash
-git clone https://github.com/yehiasakr/arabic-captions.git
-cd arabic-captions
+git clone https://github.com/yehiasakr/sutur.git
+cd sutur
 pip install -e .
 ```
 
 or straight from git:
 
 ```bash
-pip install git+https://github.com/yehiasakr/arabic-captions.git
+pip install git+https://github.com/yehiasakr/sutur.git
 ```
 
 Requirements:
